@@ -28,6 +28,6 @@ export async function spend(owner: string, calls = 1) {
   const [row] = await query<{ calls: number }>(
     `INSERT INTO ai_usage(owner_id,calls) VALUES ($1,$2)
      ON CONFLICT (day,owner_id) DO UPDATE SET calls=ai_usage.calls+$2 WHERE ai_usage.calls+$2 <= $3 RETURNING calls`,
-    [owner, calls, limit("GRILL_USER_DAILY_LIMIT", 100)]);
+    [owner, calls, limit("GRILL_USER_DAILY_LIMIT", 150)]);
   if (!row) throw new ApiError(429, "You've reached today's AI limit. Please come back tomorrow.");
 }

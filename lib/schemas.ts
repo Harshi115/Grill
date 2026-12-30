@@ -2,11 +2,6 @@ import { z } from "zod";
 
 const text = (max: number) => z.string().trim().min(1).max(max);
 const tag = z.string().max(48).regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/);
-export const createCvSchema = z.object({ name: text(120).default("My CV"), content: text(40000) });
-export const createJobSchema = z.object({ cvId: z.string().uuid(), description: text(40000) });
-export const answerBodySchema = z.object({ answer: text(12000) });
-export const draftBodySchema = z.object({ question: text(4000) });
-export const voiceSampleSchema = z.object({ content: text(4000) });
 
 export const extractionSchema = z.object({
   title: text(160), company: text(160),
@@ -63,7 +58,20 @@ export const resumeSchema = z.object({
 });
 export const chatSchema = z.object({ answer: text(8000), follow_ups: z.array(text(200)).max(4).default([]) });
 
-export const chatBodySchema = z.object({ message: text(4000), jobId: z.string().uuid().nullish() });
-export const chatClearSchema = z.object({ jobId: z.string().uuid().nullish() });
-export const improveBodySchema = z.object({ content: text(40000) });
+const range = z.object({ from: z.number().int(), to: z.number().int() }).nullish().catch(null);
+export const ACTIONS = ["answer", "score", "tailor", "edit_resume", "build_resume", "interview", "answer_interview", "skip_question", "stop_interview", "write"] as const;
+export const routeSchema = z.object({
+  action: z.enum(ACTIONS).catch("answer"),
+  resume_lines: range, job_lines: range,
+  attachment: z.enum(["resume", "job", "other"]).nullish().catch(null),
+  use_job: z.number().int().nullish().catch(null),
+  adds_facts: z.boolean().catch(false)
+});
+export const transcriptSchema = z.object({ text: z.string().trim().max(12000) });
+
+export const chatBodySchema = z.object({
+  message: z.string().trim().max(40000).default(""),
+  file: z.object({ name: text(200), text: text(40000) }).nullish(),
+  voice: z.boolean().default(false)
+}).refine(body => body.message || body.file, "Write a message or attach a file.");
 export const deleteBodySchema = z.object({ confirm: z.literal("DELETE") });

@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { buildReport, checkResume, cleanKeywords, hasTerm, matchKeywords, resolveMatches } from "../lib/ats";
+import { isStatement } from "../lib/agent";
 import { groundResume } from "../lib/resume";
 import type { Requirement } from "../lib/types";
 
@@ -43,5 +44,14 @@ test("tailored resume cannot add numbers, skills or names", () => {
     [{ term: "PostgreSQL", variants: ["Postgres"], priority: "must-have" }, { term: "Docker", variants: [], priority: "must-have" }]);
   assert.equal(content, "EXPERIENCE\n- Helped build a PostgreSQL (Postgres) database at Demo Ltd\n- Wrote unit tests");
   assert.equal(notes.reverted.length, 3);
+  // Lists lose only the unsupported entry, and a chat message is evidence but is never pasted in.
+  const edited = groundResume({ changes: [], sections: [{ heading: "Skills", items: [
+    { type: "text", text: "Git, Jest, SQL, Docker", lines: [1, 2] }, { type: "text", text: "Docker expert at Google", lines: [2] }] }] }, "Git, Jest\ni also used docker, add that",
+    [{ term: "SQL", variants: [], priority: "must-have" }], 1);
+  assert.equal(edited.content, "SKILLS\nGit, Jest, Docker");
   assert.deepEqual(notes.omitted, ["Sam Sample", "Volunteer mentor"]);
+});
+test("statements during practice are answers, questions and requests are not", () => {
+  assert.ok(isStatement("I used Node.js and TypeScript for four years at Demo Ltd"));
+  for (const s of ["can you explain what they want to hear here", "What would a strong answer to this look like?", "ok tell me more about what this question is testing", "I used it"]) assert.ok(!isStatement(s), s);
 });

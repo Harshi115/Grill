@@ -25,8 +25,11 @@ export function unsupported(text: string, source: string, cv: string, keywords: 
   return name ? `“${name}”` : null;
 }
 
-/** Checks every generated line against the CV lines it cites, and restores the original wording when it goes too far. */
-export function groundResume(output: z.infer<typeof resumeSchema>, cv: string, keywords: Keyword[]): { content: string; notes: ResumeNotes } {
+/**
+ * Checks every generated line against the CV lines it cites, and restores the original wording when it goes too far.
+ * Lines after `ownLines` are chat messages: they count as evidence but are never copied into the resume.
+ */
+export function groundResume(output: z.infer<typeof resumeSchema>, cv: string, keywords: Keyword[], ownLines = Infinity): { content: string; notes: ResumeNotes } {
   const lines = cvLines(cv);
   const map = new Map(lines.map(l => [l.line, l.text]));
   const used = new Set<number>();
@@ -39,12 +42,20 @@ export function groundResume(output: z.infer<typeof resumeSchema>, cv: string, k
       const cited = [...new Set(item.lines)].filter(n => map.has(n));
       if (!cited.length) continue; // Nothing in the CV supports this line.
       const bullet = item.type === "bullet" ? "- " : "";
-      const reason = unsupported(item.text, cited.map(n => map.get(n)).join("\n"), cv, keywords);
+      const source = cited.map(n => map.get(n)).join("\n");
+      const reason = unsupported(item.text, source, cv, keywords);
       cited.forEach(n => used.add(n));
       if (!reason) { rows.push(bullet + stripBullet(item.text).replace(/\s*\n\s*/g, " ")); continue; }
+      // In a list such as skills, remove only the entries that are not supported.
+      const parts = item.text.split(/,\s+/);
+      const kept = parts.filter(p => !unsupported(p, source, cv, keywords));
+      if (parts.length >= 3 && kept.length >= parts.length / 2 && !unsupported(kept.join(", "), source, cv, keywords)) {
+        reverted.push(`${parts.filter(p => !kept.includes(p)).join(", ")} (not in your resume)`);
+        rows.push(bullet + stripBullet(kept.join(", "))); continue;
+      }
       reverted.push(`${item.text} (added ${reason})`);
       for (const n of cited) {
-        if (restored.has(n)) continue;
+        if (restored.has(n) || n > ownLines) continue;
         restored.add(n);
         rows.push(bullet + stripBullet(map.get(n)!));
       }
@@ -58,17 +69,23 @@ export function groundResume(output: z.infer<typeof resumeSchema>, cv: string, k
   return { content: blocks.join("\n\n"), notes: { changes: output.changes, reverted, omitted } };
 }
 
-export async function optimizeResume(cv: string, job?: { title: string; description: string; keywords: Keyword[] }) {
+export async function optimizeResume(original: string, job?: { title: string; description: string; keywords: Keyword[] } | null, facts = "", instruction?: string) {
   const keywords = job?.keywords ?? [];
+  // Facts the person states in the chat count as source material, just like the resume itself.
+  const cv = facts ? `${original}\n${facts}` : original;
   const lines = cvLines(cv);
+  const ownLines = original.split(/\r?\n/).length;
   const output = await generateJson({
     system: optimizeResumePrompt,
     input: {
-      cv_lines: lines, target_role: job?.title ?? null, job_description: job?.description ?? null,
+      cv_lines: lines, instruction: instruction ?? null, target_role: job?.title ?? null, job_description: job?.description ?? null,
       job_keywords: keywords.map(k => ({ term: k.term, also_known_as: k.variants }))
     },
     schema: resumeSchema,
-    validate: result => { if (!groundResume(result, cv, keywords).content) throw new Error("Empty resume"); }
+    validate: result => { if (!groundResume(result, cv, keywords, ownLines).content) throw new Error("Empty resume"); }
   });
-  return groundResume(output, cv, keywords);
+  const result = groundResume(output, cv, keywords, ownLines);
+  const own = new Set(cvLines(original).map(l => l.text));
+  result.notes.omitted = result.notes.omitted.filter(l => own.has(l));
+  return result;
 }

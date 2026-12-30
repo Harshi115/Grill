@@ -10,7 +10,7 @@ export async function POST(request: Request) {
     const owner = requestOwner(request);
     await readBody(request, deleteBodySchema);
     await transaction(async client => {
-      for (const table of ["chat_messages", "jobs", "cvs", "voice_samples"]) {
+      for (const table of ["workspaces", "chat_messages", "jobs", "cvs", "voice_samples"]) {
         await client.query(`DELETE FROM ${table} WHERE owner_id=$1`, [owner]);
       }
     });

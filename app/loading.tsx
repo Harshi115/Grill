@@ -1,3 +1,3 @@
 export default function Loading() {
-  return <div className="panel loading-page" role="status"><span className="spinner"/> Loading your workspace…</div>;
+  return <main className="center-page" role="status"><span className="spinner"/> Opening your chat…</main>;
 }

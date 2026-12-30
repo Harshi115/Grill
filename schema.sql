@@ -103,6 +103,21 @@ CREATE TABLE IF NOT EXISTS ai_usage (
   PRIMARY KEY (day, owner_id)
 );
 
+-- What the chat is currently working on for each visitor.
+CREATE TABLE IF NOT EXISTS workspaces (
+  owner_id uuid PRIMARY KEY,
+  cv_id uuid REFERENCES cvs(id) ON DELETE SET NULL,
+  job_id uuid REFERENCES jobs(id) ON DELETE SET NULL,
+  question_id uuid REFERENCES questions(id) ON DELETE SET NULL,
+  pending_job text
+);
+-- Facts the person adds in the chat, kept with the resume so later rewrites can use them.
+ALTER TABLE cvs ADD COLUMN IF NOT EXISTS facts text NOT NULL DEFAULT '';
+-- A card holds structured results shown under a message, such as a score or a resume.
+ALTER TABLE chat_messages ADD COLUMN IF NOT EXISTS card jsonb;
+-- Resumes can also be improved without a job.
+ALTER TABLE resume_versions ALTER COLUMN job_id DROP NOT NULL;
+
 CREATE INDEX IF NOT EXISTS cvs_owner_idx ON cvs(owner_id, created_at DESC);
 CREATE INDEX IF NOT EXISTS jobs_owner_idx ON jobs(owner_id, created_at DESC);
 CREATE INDEX IF NOT EXISTS voice_owner_idx ON voice_samples(owner_id, created_at DESC);
