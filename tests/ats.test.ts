@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { buildReport, checkResume, cleanKeywords, hasTerm, matchKeywords, resolveMatches } from "../lib/ats";
-import { isStatement } from "../lib/agent";
+import { honestAdvice, isStatement, looksLikeResume } from "../lib/agent";
 import { groundResume } from "../lib/resume";
 import type { Requirement } from "../lib/types";
 
@@ -54,4 +54,16 @@ test("tailored resume cannot add numbers, skills or names", () => {
 test("statements during practice are answers, questions and requests are not", () => {
   assert.ok(isStatement("I used Node.js and TypeScript for four years at Demo Ltd"));
   for (const s of ["can you explain what they want to hear here", "What would a strong answer to this look like?", "ok tell me more about what this question is testing", "I used it"]) assert.ok(!isStatement(s), s);
+});
+
+test("a resume file is recognized from its own text", () => {
+  assert.equal(looksLikeResume("Sam\nsam@example.com\nSkills\nReact\nWork Experience\nDeveloper"), true);
+  assert.equal(looksLikeResume("Developer\nSkills\nReact\nExperience\n3 years\nWe are hiring. jobs@example.com"), false);
+  assert.equal(looksLikeResume("Notes from my call"), false);
+});
+
+test("advice never pushes a skill or role the resume does not show", () => {
+  const cv = "Helped with REST APIs in Node.js. Managed releases.";
+  assert.match(honestAdvice("Add Docker and change 'helped with' to 'Designed'.", cv, ["Docker"]), /Use Docker and “designed” only if it’s true/);
+  for (const ok of ["If you have used Docker, add it.", "Managed releases for [number] teams.", "Say Node.js earlier."]) assert.equal(honestAdvice(ok, cv, ["Docker"]), ok);
 });

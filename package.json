@@ -8,12 +8,15 @@
     "start": "next start",
     "typecheck": "tsc --noEmit",
     "db:init": "node --env-file-if-exists=.env.local scripts/init-db.mjs",
-    "test": "node --import tsx --test tests/*.test.ts"
+    "test": "node --import tsx --test tests/*.test.ts",
+    "telegram:setup": "node --env-file-if-exists=.env.local scripts/telegram-setup.mjs",
+    "plan": "node --env-file-if-exists=.env.local scripts/set-plan.mjs"
   },
   "engines": {
     "node": ">=22"
   },
   "dependencies": {
+    "docx": "^9.22.0",
     "mammoth": "^1.13.1",
     "next": "^15.5.0",
     "pg": "^8.16.0",

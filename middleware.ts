@@ -16,6 +16,8 @@ function withWorkspace(request: NextRequest) {
 
 // Production needs either a shared password (GRILL_PASSWORD) or an explicit choice to be open (GRILL_PUBLIC=true).
 export function middleware(request: NextRequest) {
+  // Telegram's servers have no cookie or password. That route checks its own secret.
+  if (request.nextUrl.pathname === "/api/telegram") return NextResponse.next();
   const password = process.env.GRILL_PASSWORD;
   if (!password) {
     if (process.env.NODE_ENV === "production" && process.env.GRILL_PUBLIC !== "true") {

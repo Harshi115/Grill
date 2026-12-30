@@ -118,6 +118,74 @@ ALTER TABLE chat_messages ADD COLUMN IF NOT EXISTS card jsonb;
 -- Resumes can also be improved without a job.
 ALTER TABLE resume_versions ALTER COLUMN job_id DROP NOT NULL;
 
+-- A job can be saved before there is a resume.
+ALTER TABLE jobs ALTER COLUMN cv_id DROP NOT NULL;
+-- Set while a role play is running, for example 'salary'.
+ALTER TABLE workspaces ADD COLUMN IF NOT EXISTS mode text;
+
+-- Optional accounts. owner_id is the same private ID that guests have, so a guest's data moves into the account.
+CREATE TABLE IF NOT EXISTS accounts (
+  owner_id uuid PRIMARY KEY,
+  email text NOT NULL UNIQUE,
+  password_hash text NOT NULL,
+  plan text NOT NULL DEFAULT 'free' CHECK (plan IN ('free', 'pro')),
+  failed_logins int NOT NULL DEFAULT 0,
+  locked_until timestamptz,
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE TABLE IF NOT EXISTS sessions (
+  token_hash text PRIMARY KEY,
+  owner_id uuid NOT NULL REFERENCES accounts(owner_id) ON DELETE CASCADE,
+  expires_at timestamptz NOT NULL
+);
+CREATE TABLE IF NOT EXISTS interviews (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  owner_id uuid NOT NULL,
+  job_id uuid REFERENCES jobs(id) ON DELETE SET NULL,
+  kind text NOT NULL,
+  level text NOT NULL,
+  items jsonb NOT NULL,
+  active boolean NOT NULL DEFAULT true,
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE TABLE IF NOT EXISTS stories (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  owner_id uuid NOT NULL,
+  story jsonb NOT NULL
+);
+CREATE TABLE IF NOT EXISTS applications (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  owner_id uuid NOT NULL,
+  job_id uuid REFERENCES jobs(id) ON DELETE CASCADE,
+  title text NOT NULL,
+  company text NOT NULL,
+  status text NOT NULL CHECK (status IN ('saved', 'applied', 'interview', 'offer', 'rejected', 'withdrawn')),
+  status_date date NOT NULL DEFAULT current_date,
+  follow_up date
+);
+-- A coach or teacher makes a group; members choose to share their scores with it.
+CREATE TABLE IF NOT EXISTS groups (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  owner_id uuid NOT NULL,
+  name text NOT NULL,
+  code text NOT NULL UNIQUE
+);
+CREATE TABLE IF NOT EXISTS group_members (
+  group_id uuid NOT NULL REFERENCES groups(id) ON DELETE CASCADE,
+  owner_id uuid NOT NULL,
+  name text NOT NULL,
+  PRIMARY KEY (group_id, owner_id)
+);
+CREATE TABLE IF NOT EXISTS telegram_chats (
+  chat_id bigint PRIMARY KEY,
+  owner_id uuid NOT NULL UNIQUE DEFAULT gen_random_uuid(),
+  last_update bigint NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS interviews_owner_idx ON interviews(owner_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS stories_owner_idx ON stories(owner_id);
+CREATE INDEX IF NOT EXISTS applications_owner_idx ON applications(owner_id);
+CREATE INDEX IF NOT EXISTS groups_owner_idx ON groups(owner_id);
+
 CREATE INDEX IF NOT EXISTS cvs_owner_idx ON cvs(owner_id, created_at DESC);
 CREATE INDEX IF NOT EXISTS jobs_owner_idx ON jobs(owner_id, created_at DESC);
 CREATE INDEX IF NOT EXISTS voice_owner_idx ON voice_samples(owner_id, created_at DESC);

@@ -1,6 +1,8 @@
 "use client";
 import { useState } from "react";
-import type { AtsResult, Card, DraftSegment, ResumeNotes } from "@/lib/types";
+import { cardToText, speechNotes } from "@/lib/card-text";
+import { parseResume, RESUME_STYLES, type ResumeStyle } from "@/lib/resume-lines";
+import type { AtsResult, Card, DraftSegment, ResumeNotes, Speech } from "@/lib/types";
 
 const tone = (n: number) => n >= 75 ? "good" : n >= 50 ? "mid" : "low";
 
@@ -32,19 +34,9 @@ function ScoreCard({ report }: { report: AtsResult }) {
 }
 
 /** One-column resume preview. The same markup is printed to PDF. */
-function ResumeSheet({ content }: { content: string }) {
-  const lines = content.split("\n");
-  const first = lines.findIndex(l => l.trim());
-  let inHeader = true;
-  return <article className="sheet" aria-label="Resume">{lines.map((raw, i) => {
-    const line = raw.trim();
-    if (!line) return null;
-    if (i === first) return <h1 key={i}>{line}</h1>;
-    if (line.length <= 60 && /\p{Lu}/u.test(line) && line === line.toUpperCase() && !/[\d@]/.test(line)) { inHeader = false; return <h2 key={i}>{line}</h2>; }
-    if (/^[-•*]\s/.test(line)) return <p className="sheet-bullet" key={i}>{line.replace(/^[-•*]\s+/, "")}</p>;
-    const entry = !inHeader && /^[-•*]\s/.test(lines[i + 1]?.trim() ?? "");
-    return <p key={i} className={inHeader ? "sheet-contact" : entry ? "sheet-entry" : undefined}>{line}</p>;
-  })}</article>;
+function ResumeSheet({ content, style }: { content: string; style: ResumeStyle }) {
+  return <article className={`sheet ${style}`} aria-label="Resume">{parseResume(content).map(({ kind, text }, i) =>
+    kind === "name" ? <h1 key={i}>{text}</h1> : kind === "heading" ? <h2 key={i}>{text}</h2> : <p key={i} className={kind === "text" ? undefined : `sheet-${kind}`}>{text}</p>)}</article>;
 }
 /** Prints only this resume, by copying it into a container that is visible only on paper. */
 function printSheet(from: HTMLElement) {
@@ -58,16 +50,31 @@ function printSheet(from: HTMLElement) {
   window.print();
   document.title = title;
 }
-function download(text: string) {
-  const url = URL.createObjectURL(new Blob([text], { type: "text/plain;charset=utf-8" }));
-  Object.assign(document.createElement("a"), { href: url, download: "resume.txt" }).click();
+function download(blob: Blob, name: string) {
+  const url = URL.createObjectURL(blob);
+  Object.assign(document.createElement("a"), { href: url, download: name }).click();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
+const Notes = ({ title, items }: { title: string; items: string[] }) => items.length ? <section><h3>{title}</h3><ul className="plain">{items.map((s, i) => <li key={i}>{s}</li>)}</ul></section> : null;
+const Spoken = ({ speech }: { speech: Speech | null }) => speech && <Notes title="How you spoke" items={speechNotes(speech)}/>;
+
 function ResumeCard({ content, notes, before, after }: { content: string; notes: ResumeNotes; before: number | null; after: number | null }) {
+  const [style, setStyle] = useState<ResumeStyle>("classic");
+  const [problem, setProblem] = useState("");
+  async function word() {
+    setProblem("");
+    try {
+      const res = await fetch("/api/docx", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ content, style }) });
+      if (!res.ok) throw new Error();
+      download(await res.blob(), "resume.docx");
+    } catch { setProblem("The Word file couldn’t be created. Please try again."); }
+  }
   return <div className="card">
     <div className="card-bar">{after !== null ? <p>Match score <b className={tone(after)}>{before !== null && before !== after ? `${before} → ${after}` : after}</b></p> : <span/>}
-      <div className="button-row"><Copy text={content}/><button type="button" className="button secondary" onClick={() => download(content)}>Text file</button><button type="button" className="button primary" onClick={e => printSheet(e.currentTarget)}>Save as PDF</button></div></div>
-    <ResumeSheet content={content}/>
+      <div className="button-row"><Copy text={content}/><button type="button" className="button secondary" onClick={word}>Word</button><button type="button" className="button primary" onClick={e => printSheet(e.currentTarget)}>Save as PDF</button></div></div>
+    {problem && <p className="notice" role="alert">{problem}</p>}
+    <div className="segmented" role="group" aria-label="Resume design">{RESUME_STYLES.map(s => <button key={s} type="button" aria-pressed={s === style} onClick={() => setStyle(s)}>{s}</button>)}</div>
+    <ResumeSheet content={content} style={style}/>
     {notes.changes.length > 0 && <section><h3>What changed</h3><ul className="plain">{notes.changes.map((c, i) => <li key={i}>{c}</li>)}</ul></section>}
     {notes.omitted.length > 0 && <details open><summary>{notes.omitted.length} line{notes.omitted.length === 1 ? "" : "s"} left out</summary><ul className="plain">{notes.omitted.map((l, i) => <li key={i}>{l}</li>)}</ul></details>}
     {notes.reverted.length > 0 && <details><summary>{notes.reverted.length} rewrite{notes.reverted.length === 1 ? "" : "s"} rejected</summary><p className="muted small">These added something you didn’t say, so your own wording was kept.</p><ul className="plain">{notes.reverted.map((l, i) => <li key={i}>{l}</li>)}</ul></details>}
@@ -88,7 +95,17 @@ export default function CardView({ card }: { card: Card }) {
     case "feedback": return <div className="card"><div className="score-top"><div className={`ring small-ring ${tone(card.score)}`}><strong>{card.score}</strong><span>of 100</span></div>
       <div className="stack">{card.strengths.length > 0 && <section><h3>What worked</h3><ul className="plain">{card.strengths.map((s, i) => <li key={i}>{s}</li>)}</ul></section>}
         {card.missing.length > 0 && <section><h3>What was missing</h3><ul className="plain">{card.missing.map((s, i) => <li key={i}>{s}</li>)}</ul></section>}</div></div>
+      <Spoken speech={card.speech}/>
       <details><summary>What a strong answer covers</summary><ul className="plain">{card.rubric.map((s, i) => <li key={i}>{s}</li>)}</ul></details></div>;
+    case "interview_report": return <div className="card"><div className="score-top"><div className={`ring small-ring ${tone(card.average)}`}><strong>{card.average}</strong><span>average</span></div>
+      <div className="stack"><p>{card.answered} of {card.total} questions answered.</p>{card.strongest && <section><h3>Your best answer</h3><p>{card.strongest}</p></section>}</div></div>
+      {card.weakest.length > 0 && <section><h3>Work on these</h3><ol className="plain">{card.weakest.map((w, i) => <li key={i}><b>{w.question}</b> <span className={tone(w.score)}>{w.score}/100</span>{w.missing.length > 0 && <ul className="plain">{w.missing.map((x, j) => <li key={j}>{x}</li>)}</ul>}</li>)}</ol></section>}
+      <Spoken speech={card.speech}/></div>;
+    case "report": return <div className="card">{card.sections.map((s, i) => <Notes key={i} title={s.heading} items={s.items}/>)}<div className="button-row"><Copy text={cardToText(card)}/></div></div>;
+    case "table": return <div className="card table-card"><table><thead><tr>{card.columns.map(c => <th key={c} scope="col">{c}</th>)}</tr></thead><tbody>{card.rows.map((r, i) => <tr key={i}>{r.map((v, j) => <td key={j} data-label={card.columns[j]}>{v}</td>)}</tr>)}</tbody></table></div>;
+    case "stories": return <div className="card">{card.stories.map((s, i) => <details key={i} open={i === 0}><summary>{s.title}</summary><div className="stack">
+      {([["Situation", s.situation], ["Task", s.task], ["Action", s.action], ["Result", s.result]] as const).map(([name, text]) => <section key={name}><h3>{name}</h3><p>{text}</p></section>)}
+      <Notes title="Use it to answer" items={s.fits}/></div></details>)}<div className="button-row"><Copy text={cardToText(card)}/></div></div>;
     default: return null;
   }
 }

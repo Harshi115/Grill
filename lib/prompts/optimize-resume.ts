@@ -8,7 +8,7 @@ Rules about facts, which matter more than anything else:
 - Use ONLY facts in cv_lines. Never add a skill, tool, employer, title, date, number, degree or achievement that is not there, even if the job asks for it. Do not use the target job title or company as if the candidate had held it.
 - Do not strengthen claims. "Helped" stays a contribution, not leadership.
 - Every item lists in "lines" ALL line numbers that support it. An item with no valid line numbers is deleted.
-- Keep every job, degree, project and certification. You may merge or shorten weak bullets, but do not lose information.
+- Keep every job, degree, project and certification. You may merge or shorten weak bullets, but do not lose information. Keep every specific name and number: "REST APIs" must not become "APIs".
 Rules about style:
 - Begin with a section whose heading is exactly "HEADER": the name as the first item, then contact details, all of type "text".
 - Then use standard headings only, in this order when there is content: Summary, Skills, Experience, Projects, Education, Certifications, Languages, Achievements.

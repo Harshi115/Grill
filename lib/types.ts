@@ -2,7 +2,7 @@ export type Priority = "must-have" | "nice-to-have";
 
 export interface Cv { id: string; name: string; content: string; facts: string; created_at: string }
 export interface Job {
-  id: string; cv_id: string; title: string; company: string; description: string; created_at: string;
+  id: string; cv_id: string | null; title: string; company: string; description: string; created_at: string;
   keywords: Keyword[] | null
 }
 export interface JobSummary { id: string; title: string; company: string; ats_score: number | null }
@@ -41,14 +41,26 @@ export interface AtsResult {
 }
 export interface ResumeNotes { changes: string[]; reverted: string[]; omitted: string[] }
 
-export interface Workspace { cv_id: string | null; job_id: string | null; question_id: string | null; pending_job: string | null }
+export interface Workspace { cv_id: string | null; job_id: string | null; mode: string | null }
+export interface Speech { seconds: number; words: number; fillers: { word: string; count: number }[] }
+export interface InterviewItem {
+  question: string; tests: string; rubric: string[];
+  answer?: string; score?: number; strengths?: string[]; missing?: string[]; skipped?: boolean; speech?: Speech | null
+}
+export interface Interview { id: string; job_id: string | null; kind: string; level: string; items: InterviewItem[]; active: boolean; created_at: string }
+export interface Story { title: string; situation: string; task: string; action: string; result: string; fits: string[] }
+export interface Application { id: string; job_id: string | null; title: string; company: string; status: string; status_date: string; follow_up: string | null; due: boolean }
 export type Card =
   | { type: "sent"; file?: string; voice?: boolean }
   | { type: "score"; report: AtsResult }
   | { type: "resume"; content: string; notes: ResumeNotes; before: number | null; after: number | null }
-  | { type: "question"; number: number; total: number; requirement: string }
-  | { type: "feedback"; score: number; strengths: string[]; missing: string[]; rubric: string[] }
-  | { type: "draft"; segments: DraftSegment[] };
+  | { type: "question"; number: number; total: number; requirement: string; kind: string; level: string }
+  | { type: "feedback"; score: number; strengths: string[]; missing: string[]; rubric: string[]; speech: Speech | null }
+  | { type: "interview_report"; average: number; answered: number; total: number; weakest: { question: string; score: number; missing: string[] }[]; strongest: string | null; speech: Speech | null }
+  | { type: "draft"; segments: DraftSegment[] }
+  | { type: "report"; sections: { heading: string; items: string[] }[] }
+  | { type: "table"; columns: string[]; rows: string[][] }
+  | { type: "stories"; stories: Story[] };
 export interface ChatMessage { id: number; role: "user" | "coach"; content: string; follow_ups: string[]; card: Card | null }
 /** Shown above the message box so people know what the coach is working from. */
-export interface ChatContext { resume: string | null; job: string | null }
+export interface ChatContext { resume: string | null; job: string | null; due: number; practicing: boolean }

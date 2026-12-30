@@ -8,7 +8,7 @@ export const maxDuration = 120;
 
 export async function POST(request: Request) {
   return handle(async () => {
-    const owner = requestOwner(request);
+    const owner = await requestOwner(request);
     const messages = await runAgent(owner, await readBody(request, chatBodySchema));
     return json({ messages, context: await getContext(owner) }, 201);
   });

@@ -1,14 +1,14 @@
 # Grill
 
-Grill is a career coach in a single chat. Attach a resume (PDF, DOCX or text), paste a job description, and ask by typing or by voice. It can:
+Grill is a career coach in a single chat. Type, speak, attach a file or paste a link. There are no separate sections: say what you want, or ask "What can you do?".
 
-- score the resume against the job and list missing keywords, with the evidence behind each requirement
-- rewrite the resume for the job, change it when you ask, or build one from what you tell it, and save it as a PDF
-- run a mock interview and score each answer
-- write cover letters and application answers from the resume
-- answer career questions, and read replies aloud
+- **Resume:** score it against a job with evidence, find missing keywords, tailor it, build one from scratch, see it as a recruiter would, strengthen weak bullets, review a LinkedIn profile. Save as PDF or Word in three designs.
+- **Jobs:** read a job from a link, compare up to five, check a posting for scam signs, write cover letters, emails and messages, track applications with follow-up reminders.
+- **Interviews:** HR, technical, behavioral, manager and coding rounds at three levels, a hands-free live voice mode, feedback on pace and filler words, a final report, salary negotiation role play, and a bank of your own stories.
+- **Growth:** learning plans, project ideas, career paths, progress over time, and groups for teachers and coaches.
+- **Telegram:** the same coach as an optional bot.
 
-Each visitor gets a private workspace with no sign-up. The interface has a white and a black theme.
+Visitors can start without signing up. An optional account (email and password) makes the workspace available on other devices. The interface has a white and a black theme.
 
 ## Stack
 
@@ -42,6 +42,8 @@ Prerequisites: Node.js 22+, npm, a PostgreSQL 14+ database, and a Gemini API key
    | `GRILL_PASSWORD` | One ASCII password shared by everyone allowed to use the site (username `grill`). |
    | `GRILL_PUBLIC` | Set to `true` to run in production without a password, open to anyone. Production needs this or `GRILL_PASSWORD`. |
    | `GRILL_USER_DAILY_LIMIT` | AI requests per visitor per day. Default 150. One message uses 1 to 4. |
+   | `GRILL_PRO_DAILY_LIMIT` | The same for accounts on the pro plan. Default 1000. |
+   | `TELEGRAM_BOT_TOKEN`, `TELEGRAM_WEBHOOK_SECRET` | Only for the optional Telegram bot. |
    | `GRILL_SITE_DAILY_LIMIT` | AI requests for the whole site per day. Default 1000. Protects your Gemini bill. |
 
    For a local unsecured PostgreSQL instance use its appropriate local connection string without `sslmode=require`. For hosted PostgreSQL, prefer the provider's pooled, TLS-enabled URL and follow its certificate requirements. Do not disable certificate verification merely to make a connection succeed.
@@ -89,6 +91,20 @@ No deployment or Gemini account is provisioned by this source code. You need you
 
 Google's free Gemini tier allows about 15 requests a minute for the whole site, which is enough for testing or one or two people at a time. Enable billing on the key before sharing the site.
 
+- **Live** speaks each question, listens until you pause, sends the answer and goes on. Coding answers are read by the model, not run.
+- Interviews live in the `interviews` table. The final report is arithmetic over the scored answers.
+- Follow-up reminders appear in the chat when it is opened. Nothing is emailed.
+- Job links are fetched by the server, which refuses private network addresses (`lib/job-link.ts`). Sites that block automated reading, such as LinkedIn and Indeed, need copy and paste.
+- A group's owner sees each member's name, latest resume score, interview average and last active day, never resumes or chats. Members join with a code and can leave at any time.
+
+### Plans
+
+Accounts are free or pro, and the plan only changes the daily limit. No payment provider is included. Change a plan with `npm run plan -- person@example.com pro`.
+
+### Telegram
+
+Create a bot with @BotFather, set `TELEGRAM_BOT_TOKEN` and a long random `TELEGRAM_WEBHOOK_SECRET` on the deployed site and in `.env.local`, then run `npm run telegram:setup -- https://your-site`. Each Telegram chat has its own workspace, separate from the website.
+
 ## API
 
 Every request needs the `grill_ws` workspace cookie, which the page sets. With a password configured, also send HTTP Basic authentication as user `grill`. Errors return `{"error":"message"}`.
@@ -97,8 +113,11 @@ Every request needs the `grill_ws` workspace cookie, which the page sets. With a
 | --- | --- | --- | --- |
 | POST | `/api/chat` | `{"message":"...","file":{"name":"cv.pdf","text":"..."},"voice":false}` | New messages with their cards, and the current resume and job. |
 | POST | `/api/chat/new` | `{}` | Clears the conversation, keeps the resume. |
+| POST | `/api/auth` | `{"action":"signup" or "signin","email":"...","password":"..."}` or `{"action":"signout"}` | Sets a new cookie. Guest work moves into the account. |
+| POST | `/api/docx` | `{"content":"...","style":"classic"}` | A Word file. |
+| POST | `/api/telegram` | Telegram updates, checked with the webhook secret | `ok` |
 | POST | `/api/files` | Form field `file` (PDF, DOCX or TXT, up to 4 MB) | `{"text":"..."}`. The file is not stored. |
-| POST | `/api/transcribe` | Form field `file` (WAV, up to 4 MB) | `{"text":"..."}`. The recording is not stored. |
+| POST | `/api/transcribe` | Form field `file` (WAV, up to 4 MB) | `{"text":"...","speech":{...}}`. The recording is not stored. |
 | POST | `/api/workspace/delete` | `{"confirm":"DELETE"}` | Deletes everything in the workspace. |
 
 ## Match score
@@ -125,7 +144,7 @@ Requirement quotes must exist in the supplied job posting (ignoring whitespace d
 
 CVs, jobs, messages, interview answers and drafts are personal information stored in your Postgres database. Job descriptions, requirements and prior skill tags are sent to Gemini for the screening task; questions and candidate responses are sent for scoring; CV text is sent for matching, rewriting, drafting and chat, along with the job description. Voice recordings are sent for transcription and not stored. Review your Gemini provider's data-handling terms before pasting sensitive material, and omit unnecessary identifiers.
 
-Workspaces are separated by a random, HTTP-only cookie rather than accounts. Anyone with that cookie can open the workspace, and clearing it loses access. Visitors can delete everything from the chat. There are no analytics. Daily AI limits are counted per workspace, so someone who clears cookies gets a new personal allowance; the site-wide limit still applies. Before promoting the site widely, add sign-in, rate limiting by IP address and a privacy policy, use HTTPS, and restrict database network access.
+Workspaces are separated by a random, HTTP-only cookie. For guests, clearing it loses access; people with an account can sign in again. Passwords are stored as scrypt hashes, session tokens as SHA-256 hashes, and an account locks for 15 minutes after eight wrong passwords. There is no password reset or email verification, because that needs an email service. Visitors can delete everything from the chat. There are no analytics. Daily AI limits are counted per workspace, so someone who clears cookies gets a new personal allowance; the site-wide limit still applies. Before promoting the site widely, add password reset, rate limiting by IP address and a privacy policy, use HTTPS, and restrict database network access.
 
 ## Checks
 
