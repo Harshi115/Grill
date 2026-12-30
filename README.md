@@ -44,7 +44,7 @@ Prerequisites: Node.js 22+, npm, a PostgreSQL 14+ database, and a Gemini API key
    | `GRILL_USER_DAILY_LIMIT` | AI requests per visitor per day. Default 150. One message uses 1 to 4. |
    | `GRILL_PRO_DAILY_LIMIT` | The same for accounts on the pro plan. Default 1000. |
    | `TELEGRAM_BOT_TOKEN`, `TELEGRAM_WEBHOOK_SECRET` | Only for the optional Telegram bot. |
-   | `GRILL_SITE_DAILY_LIMIT` | AI requests for the whole site per day. Default 1000. Protects your Gemini bill. |
+   | `GRILL_SITE_DAILY_LIMIT` | AI requests for the whole site per day. Default 10000. Protects your Gemini bill. |
 
    For a local unsecured PostgreSQL instance use its appropriate local connection string without `sslmode=require`. For hosted PostgreSQL, prefer the provider's pooled, TLS-enabled URL and follow its certificate requirements. Do not disable certificate verification merely to make a connection succeed.
 
