@@ -9,8 +9,12 @@ import type { Keyword, ResumeNotes } from "./types";
 const stripBullet = (s: string) => s.replace(/^[\s•●▪◦*–—-]+/, "").trim();
 const numbers = (s: string) => s.match(/\d+(?:[.,]\d+)*/g) ?? [];
 
+// Words that claim leadership or ownership, with the word stems that would support them.
+const LEADERSHIP: [RegExp, RegExp][] = [[/\b(led|leading)\b/i, /\b(led|lead)/i], [/\bmanag(ed|ing)\b/i, /\bmanag/i], [/\bown(ed|ing)\b/i, /\bown/i], [/\bdesign(ed|ing)\b/i, /\bdesign/i],
+  [/\barchitect(ed|ing)\b/i, /\barchitect/i], [/\bspearhead(ed|ing)\b/i, /\bspearhead/i], [/\bdirected\b/i, /\bdirect(ed|or)/i], [/\bheaded\b/i, /\bhead/i]];
 /** Returns why a rewritten line is not supported by the original CV, or null when it is fine. */
 export function unsupported(text: string, source: string, cv: string, keywords: Keyword[]): string | null {
+  for (const [claim, support] of LEADERSHIP) { const word = text.match(claim)?.[0]; if (word && !support.test(source)) return `“${word}”`; }
   const known = new Set(numbers(source));
   const number = numbers(text).find(n => !known.has(n));
   if (number) return `number “${number}”`;

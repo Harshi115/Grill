@@ -29,6 +29,7 @@ async function setup() {
     if (input.task === "transcribe") { state.sentAudio = parts[1].inlineData.mimeType; return { text: "Hello coach", fillers: [{ word: "um", count: 2 }, { word: "like", count: 0 }] }; }
     if ("known_skill_tags" in input) return { title: "Developer", company: String(input.job_description ?? JSON.stringify(input)).includes("Acme") ? "Acme" : "Example", requirements: [{ requirement: "React experience", priority: "must-have", skill_tag: "react", source_quote: "React required" }] };
     if ("already_asked" in input) return reply("interview", input, { questions: [1, 2, 3].map(n => ({ question: `Question ${n}?`, tests: "Depth", rubric: ["Example", "Detail"] })) });
+    if ("quiz_topic" in input) return reply("quiz", input, { topic: "SQL", questions: [1, 2, 3, 4, 5].map(n => ({ question: `Q${n}?`, options: ["right", "b", "c", "d"], answer: 0, why: "Because." })) });
     if ("last_message" in input) return reply("salary", input, { answer: "We can offer 50,000.", follow_ups: [] });
     if ("source_lines" in input) return reply("stories", input, { stories: [
       { title: "Dashboard", situation: "A shop. [what was the problem?]", task: "[your goal]", action: "Built a React dashboard.", result: "[what changed?]", fits: ["Tell me about a project"], lines: [4] },

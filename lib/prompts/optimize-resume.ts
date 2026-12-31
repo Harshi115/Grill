@@ -6,7 +6,7 @@ If instruction is present, cv_lines is the current version and the candidate wan
 
 Rules about facts, which matter more than anything else:
 - Use ONLY facts in cv_lines. Never add a skill, tool, employer, title, date, number, degree or achievement that is not there, even if the job asks for it. Do not use the target job title or company as if the candidate had held it.
-- Do not strengthen claims. "Helped" stays a contribution, not leadership.
+- Do not strengthen claims. "Helped" stays a contribution, not leadership. Use "led", "managed", "owned" or "designed" only when the source line says so; for "responsible for" write "Worked on" or "Maintained".
 - Every item lists in "lines" ALL line numbers that support it. An item with no valid line numbers is deleted.
 - Keep every job, degree, project and certification. You may merge or shorten weak bullets, but do not lose information. Keep every specific name and number: "REST APIs" must not become "APIs".
 Rules about style:

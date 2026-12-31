@@ -156,7 +156,7 @@ export default function Chat({ history, initialContext, email, expired }: { hist
         : <div key={m.id} className="from-coach">
           {m.card?.type === "question" && <p className="muted small">{KINDS[m.card.kind] ?? "Interview"} question {m.card.number} of {m.card.total}, {m.card.level}. Tests: {m.card.requirement}</p>}
           <div className={m.card?.type === "question" ? "words question" : "words"}><Reply text={m.content}/></div>
-          {m.card && <CardView card={m.card}/>}
+          {m.card && <CardView card={m.card} onSaved={r => { setItems(prev => [...prev, ...r.messages]); setContext(r.context); setTimeout(() => end.current?.scrollIntoView({ behavior: "smooth" }), 50); }}/>}
           <button type="button" className="listen" disabled={live} onClick={() => speaking === m.id ? hush() : speak(m.id, m.content)}>{speaking === m.id ? icons.stop : icons.speaker}{speaking === m.id ? "Stop" : "Listen"}</button>
         </div>)}
         {pending && <><div className="from-user"><Sent content={pending.message} file={pending.file?.name} voice={pending.voice}/></div><Working/></>}
@@ -182,7 +182,7 @@ export default function Chat({ history, initialContext, email, expired }: { hist
           </div>}
       </form>
       <p className="foot muted">{context.resume ? <span>Resume: <b>{context.resume}</b></span> : null}{context.job ? <span>Job: <b>{context.job}</b></span> : null}
-        <span>AI can be wrong, so check important details. Messages and recordings are sent to Google Gemini.</span>{(items.length > 0 || context.resume) && <button type="button" className="text-button" disabled={busy} onClick={deleteAll}>Delete my data</button>}</p>
+        <span>AI can be wrong, so check important details. Messages and recordings are sent to Google Gemini.</span>{(items.length > 0 || context.resume) && <a href="/api/workspace/export" download>Download my data</a>}{(items.length > 0 || context.resume) && <button type="button" className="text-button" disabled={busy} onClick={deleteAll}>Delete my data</button>}</p>
     </footer>
   </div>;
 }

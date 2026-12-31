@@ -49,6 +49,7 @@ export interface InterviewItem {
 }
 export interface Interview { id: string; job_id: string | null; kind: string; level: string; items: InterviewItem[]; active: boolean; created_at: string }
 export interface Story { title: string; situation: string; task: string; action: string; result: string; fits: string[] }
+export interface QuizQuestion { question: string; options: string[]; answer: number; why: string }
 export interface Application { id: string; job_id: string | null; title: string; company: string; status: string; status_date: string; follow_up: string | null; due: boolean }
 export type Card =
   | { type: "sent"; file?: string; voice?: boolean }
@@ -59,7 +60,8 @@ export type Card =
   | { type: "interview_report"; average: number; answered: number; total: number; weakest: { question: string; score: number; missing: string[] }[]; strongest: string | null; speech: Speech | null }
   | { type: "draft"; segments: DraftSegment[] }
   | { type: "report"; sections: { heading: string; items: string[] }[] }
-  | { type: "table"; columns: string[]; rows: string[][] }
+  | { type: "table"; columns: string[]; rows: string[][]; reminders?: { title: string; date: string }[] }
+  | { type: "quiz"; topic: string; questions: QuizQuestion[] }
   | { type: "stories"; stories: Story[] };
 export interface ChatMessage { id: number; role: "user" | "coach"; content: string; follow_ups: string[]; card: Card | null }
 /** Shown above the message box so people know what the coach is working from. */

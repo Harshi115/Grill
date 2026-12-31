@@ -1,5 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { POST as saveResume } from "../app/api/resume/route";
+import { GET as exportData } from "../app/api/workspace/export/route";
 import { alice, bob, card, harness, JOB, RESUME } from "./harness";
 
 test("interviews end with a report, and role play stays in character until stopped", { timeout: 30000 }, () => harness(async ({ state, say }) => {
@@ -56,4 +58,31 @@ test("stories stay true, and reports ask for what they need", { timeout: 30000 }
   const stories = card((await say("Collect my best stories")).replies[0], "stories").stories;
   assert.deepEqual(stories.map(s => s.title), ["Dashboard"]); assert.equal(await count("stories", alice), 1);
   await say("Any tips?"); assert.equal(state.inputs.coach.stories[0].title, "Dashboard");
+}));
+
+test("quizzes, edited resumes, reminders and exports", { timeout: 30000 }, () => harness(async ({ state, req, say }) => {
+  const quiz = card((await say("Quiz me on SQL", { action: "quiz" })).replies[0], "quiz");
+  assert.equal(quiz.questions.length, 5); assert.ok(quiz.questions.every(q => q.options[q.answer] === "right" && q.options.length === 4));
+  assert.match((await say("Make me a prep sheet")).replies[0].content, /job description/);
+  card((await say("I have a 2 year gap", { action: "tough_questions" })).replies[0], "report");
+
+  await say("", { attachment: "resume" }, { file: { name: "sam.pdf", text: RESUME } });
+  await say("I also used Docker at the shop", { action: "edit_resume", adds_facts: true });
+  const edited = RESUME + "\nSpeaks French.";
+  assert.equal((await saveResume(req({ content: "short" }))).status, 400);
+  const saved = await saveResume(req({ content: edited })); assert.equal(saved.status, 201);
+  assert.equal((await saved.json()).context.resume, "sam.pdf");
+  // The coach and later rewrites start from the edited text.
+  await say("Any tips?"); assert.equal(state.inputs.coach.cv, edited);
+  // Someone else's save does not touch it.
+  await saveResume(req({ content: "Bob Sample, a completely different resume." }, bob));
+  await say("Any tips?"); assert.equal(state.inputs.coach.cv, edited);
+
+  await say("Applied to Other Co", { action: "track", status: "applied", company: "Other Co", role: "Tester" });
+  const reminders = card((await say("Show my applications")).replies[0], "table").reminders!;
+  assert.equal(reminders.length, 1); assert.match(reminders[0].date, /^\d{4}-\d\d-\d\d$/);
+
+  const mine = await exportData(req(undefined)); assert.equal(mine.status, 200);
+  const text = await mine.text(); assert.match(text, /Speaks French/); assert.match(text, /Other Co/); assert.doesNotMatch(text, /Bob Sample/);
+  assert.equal((await exportData(req(undefined, null))).status, 401);
 }));

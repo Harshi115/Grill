@@ -61,7 +61,8 @@ export const chatSchema = z.object({ answer: text(8000), follow_ups: z.array(tex
 const range = z.object({ from: z.number().int(), to: z.number().int() });
 export const ACTIONS = ["answer", "help", "score", "compare", "tailor", "edit_resume", "build_resume", "interview", "answer_interview", "skip_question", "stop", "write",
   "salary_practice", "stories", "track", "applications", "progress", "create_group", "join_group", "leave_group", "group_report",
-  "learning_plan", "job_check", "recruiter_view", "improve_bullets", "career_paths", "project_ideas", "linkedin"] as const;
+  "learning_plan", "job_check", "recruiter_view", "improve_bullets", "career_paths", "project_ideas", "linkedin",
+  "prep_sheet", "tough_questions", "compare_offers", "quiz"] as const;
 export const INTERVIEW_KINDS = ["job", "hr", "technical", "behavioral", "manager", "coding"] as const;
 export const LEVELS = ["easy", "medium", "hard"] as const;
 export const STATUSES = ["saved", "applied", "interview", "offer", "rejected", "withdrawn"] as const;
@@ -88,6 +89,13 @@ export const storiesSchema = z.object({
     fits: z.array(text(200)).min(1).max(5), lines: z.array(z.number().int()).max(30)
   })).max(8)
 });
+export const quizSchema = z.object({
+  topic: text(120),
+  questions: z.array(z.object({
+    question: text(600), options: z.array(text(300)).length(4).refine(o => new Set(o.map(x => x.toLowerCase())).size === 4, "Options must differ"),
+    answer: z.number().int().min(0).max(3), why: text(500)
+  })).min(3).max(8)
+});
 export const transcriptSchema = z.object({
   text: z.string().trim().max(12000),
   fillers: z.array(z.object({ word: text(30), count: z.number().int().min(0).max(500) })).max(20).default([]).catch([])
@@ -106,5 +114,6 @@ export const authBodySchema = z.discriminatedUnion("action", [
   })) as [z.ZodObject<{ action: z.ZodLiteral<"signup">; email: z.ZodString; password: z.ZodString }>, z.ZodObject<{ action: z.ZodLiteral<"signin">; email: z.ZodString; password: z.ZodString }>],
   z.object({ action: z.literal("signout") })
 ]);
-export const docxBodySchema = z.object({ content: text(40000), style: z.enum(["classic", "modern", "compact"]) });
+export const docxBodySchema = z.object({ content: text(40000), style: z.enum(["classic", "modern", "compact"]), kind: z.enum(["resume", "letter"]).default("resume") });
+export const resumeBodySchema = z.object({ content: z.string().trim().min(30, "Your resume is too short to save.").max(40000) });
 export const deleteBodySchema = z.object({ confirm: z.literal("DELETE") });

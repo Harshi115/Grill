@@ -1,8 +1,9 @@
 "use client";
 import { useState } from "react";
+import { message as errorText, post } from "@/lib/client";
 import { cardToText, speechNotes } from "@/lib/card-text";
 import { parseResume, RESUME_STYLES, type ResumeStyle } from "@/lib/resume-lines";
-import type { AtsResult, Card, DraftSegment, ResumeNotes, Speech } from "@/lib/types";
+import type { AtsResult, Card, ChatContext, ChatMessage, DraftSegment, QuizQuestion, ResumeNotes, Speech } from "@/lib/types";
 
 const tone = (n: number) => n >= 75 ? "good" : n >= 50 ? "mid" : "low";
 
@@ -58,20 +59,48 @@ function download(blob: Blob, name: string) {
 const Notes = ({ title, items }: { title: string; items: string[] }) => items.length ? <section><h3>{title}</h3><ul className="plain">{items.map((s, i) => <li key={i}>{s}</li>)}</ul></section> : null;
 const Spoken = ({ speech }: { speech: Speech | null }) => speech && <Notes title="How you spoke" items={speechNotes(speech)}/>;
 
-function ResumeCard({ content, notes, before, after }: { content: string; notes: ResumeNotes; before: number | null; after: number | null }) {
+type Saved = (r: { messages: ChatMessage[]; context: ChatContext }) => void;
+async function downloadWord(body: { content: string; style: ResumeStyle; kind: "resume" | "letter" }) {
+  const res = await fetch("/api/docx", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+  if (!res.ok) throw new Error("The Word file couldn’t be created. Please try again.");
+  download(await res.blob(), `${body.kind}.docx`);
+}
+/** One all-day event for each follow-up, in the format every calendar app opens. */
+function downloadCalendar(reminders: { title: string; date: string }[]) {
+  const escape = (s: string) => s.replace(/[\\;,]/g, "\\$&").replace(/\s+/g, " ").slice(0, 200);
+  const stamp = new Date().toISOString().replace(/[-:]|\.\d+/g, "");
+  download(new Blob([["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//Grill//EN", ...reminders.flatMap((r, i) => [
+    "BEGIN:VEVENT", `UID:${stamp}-${i}@grill`, `DTSTAMP:${stamp}`, `DTSTART;VALUE=DATE:${r.date.replaceAll("-", "")}`, `SUMMARY:${escape(r.title)}`,
+    "BEGIN:VALARM", "ACTION:DISPLAY", "DESCRIPTION:Follow up", "TRIGGER:PT9H", "END:VALARM", "END:VEVENT"]), "END:VCALENDAR", ""].join("\r\n")], { type: "text/calendar;charset=utf-8" }), "follow-ups.ics");
+}
+function QuizCard({ questions }: { questions: QuizQuestion[] }) {
+  const [picked, setPicked] = useState<Record<number, number>>({});
+  const done = Object.keys(picked).length, right = questions.filter((q, i) => picked[i] === q.answer).length;
+  return <div className="card">
+    {questions.map((q, i) => <section key={i} className="quiz"><h3>{i + 1}. {q.question}</h3>
+      {q.options.map((o, j) => { const shown = i in picked, state = !shown ? "" : j === q.answer ? "good" : j === picked[i] ? "low" : "";
+        return <button key={j} type="button" className={`option ${state}`} disabled={shown} onClick={() => setPicked(p => ({ ...p, [i]: j }))}>{o}{state && <small>{state === "good" ? "Correct" : "Your answer"}</small>}</button>; })}
+      {i in picked && <p className="muted" role="status">{q.why}</p>}</section>)}
+    {done === questions.length && <p role="status"><b className={tone(right / questions.length * 100)}>{right} of {questions.length} correct</b></p>}
+  </div>;
+}
+
+function ResumeCard({ content, notes, before, after, onSaved }: { onSaved: Saved; content: string; notes: ResumeNotes; before: number | null; after: number | null }) {
   const [style, setStyle] = useState<ResumeStyle>("classic");
   const [problem, setProblem] = useState("");
-  async function word() {
-    setProblem("");
-    try {
-      const res = await fetch("/api/docx", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ content, style }) });
-      if (!res.ok) throw new Error();
-      download(await res.blob(), "resume.docx");
-    } catch { setProblem("The Word file couldn’t be created. Please try again."); }
-  }
+  const [draft, setDraft] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
+  const attempt = async (work: () => Promise<void>) => { setProblem(""); try { await work(); } catch (e) { setProblem(errorText(e)); } };
+  const word = () => attempt(() => downloadWord({ content, style, kind: "resume" }));
+  const save = async () => { setSaving(true); await attempt(async () => { onSaved(await post("/api/resume", { content: draft })); setDraft(null); }); setSaving(false); };
+  if (draft !== null) return <div className="card">
+    <label className="edit"><b>Edit your resume</b><span className="muted small">Section headings in capitals, and “- ” before each bullet.</span><textarea value={draft} maxLength={40000} rows={22} onChange={e => setDraft(e.target.value)}/></label>
+    {problem && <p className="notice" role="alert">{problem}</p>}
+    <div className="button-row"><button type="button" className="button primary" disabled={saving || !draft.trim()} onClick={save}>{saving ? "Saving…" : "Save changes"}</button><button type="button" className="button secondary" disabled={saving} onClick={() => { setDraft(null); setProblem(""); }}>Cancel</button></div>
+  </div>;
   return <div className="card">
     <div className="card-bar">{after !== null ? <p>Match score <b className={tone(after)}>{before !== null && before !== after ? `${before} → ${after}` : after}</b></p> : <span/>}
-      <div className="button-row"><Copy text={content}/><button type="button" className="button secondary" onClick={word}>Word</button><button type="button" className="button primary" onClick={e => printSheet(e.currentTarget)}>Save as PDF</button></div></div>
+      <div className="button-row"><button type="button" className="button secondary" onClick={() => setDraft(content)}>Edit</button><Copy text={content}/><button type="button" className="button secondary" onClick={word}>Word</button><button type="button" className="button primary" onClick={e => printSheet(e.currentTarget)}>Save as PDF</button></div></div>
     {problem && <p className="notice" role="alert">{problem}</p>}
     <div className="segmented" role="group" aria-label="Resume design">{RESUME_STYLES.map(s => <button key={s} type="button" aria-pressed={s === style} onClick={() => setStyle(s)}>{s}</button>)}</div>
     <ResumeSheet content={content} style={style}/>
@@ -81,16 +110,18 @@ function ResumeCard({ content, notes, before, after }: { content: string; notes:
   </div>;
 }
 function DraftCard({ segments }: { segments: DraftSegment[] }) {
-  const claims = segments.filter(s => s.kind === "claim");
+  const claims = segments.filter(s => s.kind === "claim"), text = segments.map(s => s.text).join(" ");
+  const [problem, setProblem] = useState("");
   return <div className="card"><p className="draft">{segments.map((s, i) => <span key={i} className={s.kind === "gap" ? "gap" : undefined}>{s.text} </span>)}</p>
-    <div className="button-row"><Copy text={segments.map(s => s.text).join(" ")}/></div>
+    <div className="button-row"><Copy text={text}/><button type="button" className="button secondary" onClick={() => { setProblem(""); downloadWord({ content: text, style: "modern", kind: "letter" }).catch(e => setProblem(errorText(e))); }}>Word</button></div>
+    {problem && <p className="notice" role="alert">{problem}</p>}
     {claims.length > 0 && <details><summary>Where each claim comes from</summary><ul className="plain">{claims.map((s, i) => <li key={i}>{s.text}{s.evidence.map((e, j) => <blockquote key={j}>{e.quote}</blockquote>)}</li>)}</ul></details>}
   </div>;
 }
-export default function CardView({ card }: { card: Card }) {
+export default function CardView({ card, onSaved }: { card: Card; onSaved: Saved }) {
   switch (card.type) {
     case "score": return <ScoreCard report={card.report}/>;
-    case "resume": return <ResumeCard {...card}/>;
+    case "resume": return <ResumeCard {...card} onSaved={onSaved}/>;
     case "draft": return <DraftCard segments={card.segments}/>;
     case "feedback": return <div className="card"><div className="score-top"><div className={`ring small-ring ${tone(card.score)}`}><strong>{card.score}</strong><span>of 100</span></div>
       <div className="stack">{card.strengths.length > 0 && <section><h3>What worked</h3><ul className="plain">{card.strengths.map((s, i) => <li key={i}>{s}</li>)}</ul></section>}
@@ -102,7 +133,8 @@ export default function CardView({ card }: { card: Card }) {
       {card.weakest.length > 0 && <section><h3>Work on these</h3><ol className="plain">{card.weakest.map((w, i) => <li key={i}><b>{w.question}</b> <span className={tone(w.score)}>{w.score}/100</span>{w.missing.length > 0 && <ul className="plain">{w.missing.map((x, j) => <li key={j}>{x}</li>)}</ul>}</li>)}</ol></section>}
       <Spoken speech={card.speech}/></div>;
     case "report": return <div className="card">{card.sections.map((s, i) => <Notes key={i} title={s.heading} items={s.items}/>)}<div className="button-row"><Copy text={cardToText(card)}/></div></div>;
-    case "table": return <div className="card table-card"><table><thead><tr>{card.columns.map(c => <th key={c} scope="col">{c}</th>)}</tr></thead><tbody>{card.rows.map((r, i) => <tr key={i}>{r.map((v, j) => <td key={j} data-label={card.columns[j]}>{v}</td>)}</tr>)}</tbody></table></div>;
+    case "table": return <div className="card table-card"><table><thead><tr>{card.columns.map(c => <th key={c} scope="col">{c}</th>)}</tr></thead><tbody>{card.rows.map((r, i) => <tr key={i}>{r.map((v, j) => <td key={j} data-label={card.columns[j]}>{v}</td>)}</tr>)}</tbody></table>{!!card.reminders?.length && <div className="button-row"><button type="button" className="button secondary" onClick={() => downloadCalendar(card.reminders!)}>Add follow-ups to my calendar</button></div>}</div>;
+    case "quiz": return <QuizCard questions={card.questions}/>;
     case "stories": return <div className="card">{card.stories.map((s, i) => <details key={i} open={i === 0}><summary>{s.title}</summary><div className="stack">
       {([["Situation", s.situation], ["Task", s.task], ["Action", s.action], ["Result", s.result]] as const).map(([name, text]) => <section key={name}><h3>{name}</h3><p>{text}</p></section>)}
       <Notes title="Use it to answer" items={s.fits}/></div></details>)}<div className="button-row"><Copy text={cardToText(card)}/></div></div>;

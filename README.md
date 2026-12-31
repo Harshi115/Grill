@@ -2,9 +2,9 @@
 
 Grill is a career coach in a single chat. Type, speak, attach a file or paste a link. There are no separate sections: say what you want, or ask "What can you do?".
 
-- **Resume:** score it against a job with evidence, find missing keywords, tailor it, build one from scratch, see it as a recruiter would, strengthen weak bullets, review a LinkedIn profile. Save as PDF or Word in three designs.
-- **Jobs:** read a job from a link, compare up to five, check a posting for scam signs, write cover letters, emails and messages, track applications with follow-up reminders.
-- **Interviews:** HR, technical, behavioral, manager and coding rounds at three levels, a hands-free live voice mode, feedback on pace and filler words, a final report, salary negotiation role play, and a bank of your own stories.
+- **Resume:** score it against a job with evidence, find missing keywords, tailor it, build one from scratch, see it as a recruiter would, strengthen weak bullets, review a LinkedIn profile. Edit it by hand. Save as PDF or Word in three designs.
+- **Jobs:** read a job from a link, compare up to five, check a posting for scam signs, write cover letters, emails and messages, compare offers, track applications with follow-up reminders you can add to a calendar.
+- **Interviews:** HR, technical, behavioral, manager and coding rounds at three levels, a hands-free live voice mode, feedback on pace and filler words, a final report, salary negotiation role play, a bank of your own stories, prep sheets, quizzes, and honest answers to tough questions.
 - **Growth:** learning plans, project ideas, career paths, progress over time, and groups for teachers and coaches.
 - **Telegram:** the same coach as an optional bot.
 
@@ -114,7 +114,9 @@ Every request needs the `grill_ws` workspace cookie, which the page sets. With a
 | POST | `/api/chat` | `{"message":"...","file":{"name":"cv.pdf","text":"..."},"voice":false}` | New messages with their cards, and the current resume and job. |
 | POST | `/api/chat/new` | `{}` | Clears the conversation, keeps the resume. |
 | POST | `/api/auth` | `{"action":"signup" or "signin","email":"...","password":"..."}` or `{"action":"signout"}` | Sets a new cookie. Guest work moves into the account. |
-| POST | `/api/docx` | `{"content":"...","style":"classic"}` | A Word file. |
+| POST | `/api/docx` | `{"content":"...","style":"classic","kind":"resume"}` | A Word file. |
+| POST | `/api/resume` | `{"content":"..."}` | Saves a resume edited by hand as the main one. |
+| GET | `/api/workspace/export` | – | Everything saved in the workspace, as a JSON file. |
 | POST | `/api/telegram` | Telegram updates, checked with the webhook secret | `ok` |
 | POST | `/api/files` | Form field `file` (PDF, DOCX or TXT, up to 4 MB) | `{"text":"..."}`. The file is not stored. |
 | POST | `/api/transcribe` | Form field `file` (WAV, up to 4 MB) | `{"text":"...","speech":{...}}`. The recording is not stored. |

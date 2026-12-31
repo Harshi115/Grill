@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { buildReport, checkResume, cleanKeywords, hasTerm, matchKeywords, resolveMatches } from "../lib/ats";
 import { honestAdvice, isStatement, looksLikeResume } from "../lib/agent";
-import { groundResume } from "../lib/resume";
+import { groundResume, unsupported } from "../lib/resume";
 import type { Requirement } from "../lib/types";
 
 test("keyword search matches whole terms only", () => {
@@ -66,4 +66,11 @@ test("advice never pushes a skill or role the resume does not show", () => {
   const cv = "Helped with REST APIs in Node.js. Managed releases.";
   assert.match(honestAdvice("Add Docker and change 'helped with' to 'Designed'.", cv, ["Docker"]), /Use Docker and “designed” only if it’s true/);
   for (const ok of ["If you have used Docker, add it.", "Managed releases for [number] teams.", "Say Node.js earlier."]) assert.equal(honestAdvice(ok, cv, ["Docker"]), ok);
+});
+
+test("rewrites cannot claim leadership the resume does not show", () => {
+  const line = "responsible for order service in Node.js";
+  assert.equal(unsupported("Managed the order service in Node.js.", line, line, []), "“Managed”");
+  assert.equal(unsupported("Worked on the order service in Node.js.", line, line, []), null);
+  assert.equal(unsupported("Managed releases.", "Release manager", "Release manager", []), null);
 });

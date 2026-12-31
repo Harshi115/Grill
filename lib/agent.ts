@@ -15,9 +15,9 @@ import { draftApplicationPrompt } from "./prompts/draft-application";
 import { extractRequirementsPrompt } from "./prompts/extract-requirements";
 import { routePrompt } from "./prompts/route";
 import { scoreAnswerPrompt } from "./prompts/score-answer";
-import { interviewPrompt, reportSkills, salaryPrompt, storiesPrompt, type ReportSkill } from "./prompts/skills";
+import { interviewPrompt, quizPrompt, reportSkills, salaryPrompt, storiesPrompt, type ReportSkill } from "./prompts/skills";
 import { optimizeResume, unsupported } from "./resume";
-import { ACTIONS, chatSchema, draftSchema, extractionSchema, interviewSchema, matchSchema, reportSchema, routeSchema, scoreSchema, storiesSchema } from "./schemas";
+import { ACTIONS, chatSchema, draftSchema, extractionSchema, interviewSchema, matchSchema, quizSchema, reportSchema, routeSchema, scoreSchema, storiesSchema } from "./schemas";
 import type { AtsResult, ChatMessage, Cv, Interview, Job, ResumeNotes, Speech, Story } from "./types";
 
 type Reply = Omit<NewMessage, "role">;
@@ -132,7 +132,7 @@ async function compareJobs(owner: string, cv: Cv, ids: string[]): Promise<Reply>
   };
 }
 
-const OWNERSHIP = /\b(led|built|designed|architected|managed|owned|spearheaded|headed|directed)\b/gi;
+const OWNERSHIP = /\b(led|leading|built|designed|architected|managed|managing|owned|spearheaded|headed|directed)\b/gi;
 /** Advice must never push someone to claim a skill or a role their resume doesn't show, so a reminder is added when it does. */
 export function honestAdvice(item: string, cv: string, missing: string[]): string {
   if (/\bif you\b|\bonly if\b/i.test(item)) return item;
@@ -217,6 +217,33 @@ async function collectStories(owner: string, cv: Cv | null, history: ChatMessage
   return { content: `I saved ${stories.length} stor${stories.length === 1 ? "y" : "ies"} from your own experience. Fill in the parts in [brackets], and I’ll suggest the right one when you practice.`, card: { type: "stories", stories }, follow_ups: ["Start a behavioral interview", "What questions should I prepare for?"] };
 }
 
+async function makeQuiz(owner: string, cv: Cv | null, job: Job | null, request: string): Promise<Reply> {
+  const match = job && cv ? await latestReport(job.id, cv.id) : null;
+  await spend(owner);
+  const { topic, questions } = await generateJson({
+    system: quizPrompt, schema: quizSchema,
+    input: { quiz_topic: request, missing_keywords: match?.report.keywords.filter(k => k.status === "missing").map(k => k.term) ?? null, job: job && { title: job.title, description: job.description }, cv: cv?.content ?? null }
+  });
+  // Models favor the same positions for the right answer, so the options are shuffled here.
+  const shuffled = questions.slice(0, 5).map(q => {
+    const options = [...q.options];
+    for (let i = options.length - 1; i > 0; i--) { const j = randomInt(i + 1); [options[i], options[j]] = [options[j], options[i]]; }
+    return { ...q, options, answer: options.indexOf(q.options[q.answer]) };
+  });
+  return { content: `Quick quiz: **${topic}**. Pick an answer to see if it’s right.`, card: { type: "quiz", topic, questions: shuffled }, follow_ups: ["Quiz me on something else", "Start interview practice"] };
+}
+
+/** Saves a resume the person edited by hand. It is their own text, so it becomes the new original. */
+export async function saveEditedResume(owner: string, content: string): Promise<ChatMessage[]> {
+  const ws = await getWorkspace(owner), old = ws.cv_id ? await getCv(ws.cv_id, owner) : null;
+  const cv = await createCv(owner, old?.name ?? "My resume", content);
+  if (old?.facts) await query("UPDATE cvs SET facts=$2 WHERE id=$1", [cv.id, old.facts]);
+  await saveWorkspace(owner, { ...ws, cv_id: cv.id });
+  return query<ChatMessage>("INSERT INTO chat_messages(owner_id,role,content,follow_ups,card) VALUES ($1,'coach',$2,$3::jsonb,$4::jsonb) RETURNING id::int,role,content,follow_ups,card",
+    [owner, "Saved. This is now your main resume, and I’ll use it from here on.", JSON.stringify([ws.job_id ? "Score my resume again" : "Check my resume against a job", "What would a recruiter think of it?"]),
+      JSON.stringify({ type: "resume", content, notes: { changes: [], omitted: [], reverted: [] }, before: null, after: null })]);
+}
+
 // ---- Tracking ----
 
 const FOLLOW_UP_DAYS: Record<string, number> = { applied: 7, interview: 2 };
@@ -234,7 +261,7 @@ async function track(owner: string, job: Job | null, status: string, company: st
     saved: "Saved. Tell me when you apply.", applied: "Good luck! I’ll remind you here to follow up in 7 days.", interview: "Congratulations! Let’s practice for it. I’ll remind you here in 2 days to send a thank-you note.",
     offer: "Congratulations! Before you accept, we can practice negotiating.", rejected: "Sorry about that one. It happens to everyone. Want to look at what to improve?", withdrawn: "Noted."
   };
-  const follow: Record<string, string[]> = { interview: ["Start interview practice", "Show my applications"], offer: ["Practice salary negotiation", "Show my applications"], rejected: ["What should I improve next?", "Show my applications"] };
+  const follow: Record<string, string[]> = { interview: ["Make me a prep sheet", "Start interview practice", "Show my applications"], offer: ["Practice salary negotiation", "Show my applications"], rejected: ["What should I improve next?", "Show my applications"] };
   return { content: `**${title}${target || role ? ` at ${at}` : `, ${at}`}**: ${status}. ${next[status]}`, follow_ups: follow[status] ?? ["Show my applications", "Write a follow-up email"] };
 }
 async function showApplications(owner: string): Promise<Reply> {
@@ -245,7 +272,8 @@ async function showApplications(owner: string): Promise<Reply> {
   await query("UPDATE applications SET follow_up=NULL WHERE owner_id=$1 AND follow_up<=current_date", [owner]);
   return {
     content: due.length ? `Time to follow up with ${due.map(a => a.company).join(", ")}.` : `You’re tracking ${list.length} application${list.length === 1 ? "" : "s"}. Nothing needs a follow-up today.`,
-    card: { type: "table", columns: ["Job", "Status", "Since", "Follow up"], rows: list.map(a => [`${a.title}, ${a.company}`, a.status, a.status_date, a.due ? "Today" : a.follow_up ?? "–"]) },
+    card: { type: "table", columns: ["Job", "Status", "Since", "Follow up"], rows: list.map(a => [`${a.title}, ${a.company}`, a.status, a.status_date, a.due ? "Today" : a.follow_up ?? "–"]),
+      reminders: list.flatMap(a => a.follow_up && !a.due ? [{ title: `Follow up: ${a.title}, ${a.company}`, date: a.follow_up }] : []) },
     follow_ups: due.length ? ["Write a follow-up email", "Compare my jobs"] : ["Compare my jobs", "Show my progress"]
   };
 }
@@ -310,6 +338,7 @@ const KNOWN: Record<string, Partial<ReturnType<typeof routeSchema.parse>> & { ac
   "Start a behavioral interview": { action: "interview", interview_kind: "behavioral" }, "Skip this question": { action: "skip_question" }, "Stop practice": { action: "stop" },
   "Practice salary negotiation": { action: "salary_practice" }, "Collect my best stories": { action: "stories" }, "Make me a learning plan": { action: "learning_plan" },
   "Show my applications": { action: "applications" }, "Show my progress": { action: "progress" }, "Show my group": { action: "group_report" }, "Which careers suit me?": { action: "career_paths" }, "Is this job real?": { action: "job_check" },
+  "Score my resume again": { action: "score" }, "What would a recruiter think of it?": { action: "recruiter_view" }, "Make me a prep sheet": { action: "prep_sheet" }, "Quiz me": { action: "quiz" },
   "Write a cover letter": { action: "write" }, "Write a follow-up email": { action: "write" },
   ...Object.fromEntries(["Give me a hint", "What is still missing?", "What should I improve next?", "What should I practice most?", "What should I improve in my resume?", "What is missing from it?", "I don’t have a resume yet", "Build a resume with me", "How do I answer “Tell me about yourself”?", "What questions should I prepare for?", "What should I learn to fit all of them?"].map(q => [q, { action: "answer" as const }]))
 };
@@ -317,8 +346,8 @@ const HELP: Reply = {
   content: "I do everything here in the chat. Type, speak, attach a file or paste a link.",
   card: { type: "report", sections: [
     { heading: "Resume", items: ["Score it against a job and list missing keywords", "Tailor it, change it, or build one from scratch, then save it as PDF or Word", "Show it through a recruiter’s eyes, or strengthen weak bullet points", "Review your LinkedIn profile"] },
-    { heading: "Jobs", items: ["Read a job from a link", "Compare several jobs", "Check a posting for scam signs", "Write cover letters, emails and form answers", "Track applications and remind you to follow up"] },
-    { heading: "Interviews", items: ["HR, technical, behavioral, manager or coding rounds, at easy, medium or hard level", "Live voice interviews with feedback on how you speak", "Salary negotiation role play", "Save your best stories"] },
+    { heading: "Jobs", items: ["Read a job from a link", "Compare several jobs", "Check a posting for scam signs", "Write cover letters, emails and form answers", "Track applications and remind you to follow up", "Compare job offers"] },
+    { heading: "Interviews", items: ["HR, technical, behavioral, manager or coding rounds, at easy, medium or hard level", "Live voice interviews with feedback on how you speak", "Salary negotiation role play", "Save your best stories", "A prep sheet before the day, and quizzes on any topic", "Honest answers about gaps, layoffs or low marks"] },
     { heading: "Growing", items: ["Learning plans, project ideas and career paths", "Your progress over time", "Groups for teachers and coaches: “Create a group called …”"] }] },
   follow_ups: ["Check my resume against a job", "Run a mock interview", "Which careers suit me?"]
 };
@@ -427,14 +456,14 @@ export async function runAgent(owner: string, { message, file, voice, speech = n
     const output = await generateJson({
       system: prompt, schema: reportSchema,
       input: {
-        request: message, cv: await resumeNow(), job: job && { title: job.title, company: job.company, description: job.description },
+        request: message, today: new Date().toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long", year: "numeric" }), cv: await resumeNow(), job: job && { title: job.title, company: job.company, description: job.description },
         missing_keywords: match?.report.keywords.filter(k => k.status === "missing").map(k => ({ term: k.term, priority: k.priority })) ?? null,
         attachment: file && route.attachment === "other" ? file.text.slice(0, 20000) : null, stories,
         // Earlier reports are left out, because the model tends to repeat them.
         conversation: skill === "salary_feedback" ? conversation(24) : history.slice(-6).map(m => ({ role: m.role, content: short(m.content, 1800) }))
       }
     });
-    if (cv && ["recruiter_view", "improve_bullets", "linkedin"].includes(skill)) {
+    if (cv && ["recruiter_view", "improve_bullets", "linkedin", "prep_sheet", "tough_questions"].includes(skill)) {
       const known = `${cv.content}\n${cv.facts}`, missing = match?.report.keywords.filter(k => k.status === "missing").map(k => k.term) ?? [];
       output.sections.forEach(s => { s.items = s.items.map(i => honestAdvice(i, known, missing)); });
     }
@@ -504,6 +533,7 @@ export async function runAgent(owner: string, { message, file, voice, speech = n
       say({ content: output.answer, follow_ups: starting ? [] : ["Stop and give me feedback"] });
       break;
     }
+    case "quiz": say(await makeQuiz(owner, cv, job, message)); break;
     case "stories": say(await collectStories(owner, cv, history)); break;
     case "write": say(cv ? await write(owner, cv, job, message) : needsResume); break;
     case "track": say(await track(owner, job, route.status ?? "applied", route.company || null, route.role || null)); break;
@@ -516,7 +546,7 @@ export async function runAgent(owner: string, { message, file, voice, speech = n
       const left = await query("DELETE FROM group_members WHERE owner_id=$1 RETURNING group_id", [owner]);
       say({ content: left.length ? "Done. You left your groups and they can no longer see your scores." : "You’re not in any group." }); break;
     }
-    case "learning_plan": case "job_check": case "recruiter_view": case "improve_bullets": case "career_paths": case "project_ideas": case "linkedin": say(await report(action)); break;
+    case "learning_plan": case "job_check": case "recruiter_view": case "improve_bullets": case "career_paths": case "project_ideas": case "linkedin": case "prep_sheet": case "tough_questions": case "compare_offers": say(await report(action)); break;
     default: say(await coach(message || (resumeText ? "Review my resume. What works, and what should I fix first?" : "What do you think of this file?")));
   }
 

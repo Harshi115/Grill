@@ -37,6 +37,10 @@ Return JSON. Always include "action". Include the other keys only when they appl
   "project_ideas": projects to build to prove or gain skills.
   "career_paths": which careers or roles suit them.
   "job_check": whether a job posting is real, fake, a scam or has red flags.
+  "prep_sheet": a prep sheet, summary or day-by-day plan for an upcoming interview.
+  "tough_questions": how to explain a career gap, layoff, firing, job hopping, low marks, no experience or a weakness.
+  "compare_offers": compare job offers they have received (pay, benefits).
+  "quiz": a quiz, MCQs or test of their knowledge on a skill or topic.
   "create_group": a teacher, college or coach wants a group for students. "group_report": show the students or members of their group. "join_group": join a group with a code. "leave_group": leave a group.
   "help": what this chatbot can do.
   "answer": anything else: questions, advice, feedback on the resume, greetings, sample interview answers, hints. When interview_question is not null, use this only if the person asks you something.

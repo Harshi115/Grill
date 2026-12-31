@@ -26,3 +26,9 @@ export function resumeToDocx(content: string, style: ResumeStyle): Promise<Buffe
     }]
   }));
 }
+
+/** A plain letter: one paragraph for each line of text. */
+export const letterToDocx = (content: string): Promise<Buffer> => Packer.toBuffer(new Document({
+  styles: { default: { document: { run: { font: "Calibri", size: 22 } } } },
+  sections: [{ children: content.split("\n").filter(l => l.trim()).map(text => new Paragraph({ spacing: { after: 160 }, children: [new TextRun(text.trim())] })) }]
+}));
