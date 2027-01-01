@@ -15,6 +15,36 @@ const numbers = (s: string) => s.match(/\d+(?:[.,]\d+)*/g) ?? [];
 // Words that claim leadership or ownership, with the word stems that would support them.
 const LEADERSHIP: [RegExp, RegExp][] = [[/\b(led|leading)\b/i, /\b(led|lead)/i], [/\bmanag(ed|ing)\b/i, /\bmanag/i], [/\bown(ed|ing)\b/i, /\bown/i], [/\bdesign(ed|ing)\b/i, /\bdesign/i],
   [/\barchitect(ed|ing)\b/i, /\barchitect/i], [/\bspearhead(ed|ing)\b/i, /\bspearhead/i], [/\bdirected\b/i, /\bdirect(ed|or)/i], [/\bheaded\b/i, /\bhead/i]];
+// Verbs that say who did the work, or that it got better. Each needs a word in the source that says the same.
+const MADE = /\b(buil[dt]|creat(e[ds]?|ing)|develop(ed|s|ing)|implement|configur|engineer(ed|ing)|establish|launch|introduc|automat(ed|es|ing)|deploy|integrat|migrat|set(ting)? up|wr(ote|itten|iting)|ma(de|king)|cod(ed|ing)|program(med|ming)|design(ed|ing)|architected|add(ed|ing))/i;
+const ACTIONS: [RegExp, RegExp][] = [
+  [/^(buil[dt]|building|creat(ed|ing)|develop(ed|ing)|implement(ed|ing)|configur(ed|ing)|engineer(ed|ing)|establish(ed|ing)|launch(ed|ing)|introduc(ed|ing)|automat(ed|ing)|deploy(ed|ing)|integrat(ed|ing)|set(ting)? up|cod(ed|ing)|produc(ed|ing)|deliver(ed|ing))\b/i, MADE],
+  [/^(maintain(ed|ing)|operat(ed|ing)|oversaw|supervis(ed|ing)|coordinat(ed|ing)|administer(ed|ing))\b/i, /\b(maint|responsib|support|operat|administ|ran\b|run(ning)?\b|manag|on-call|own(ed|s|ing)|coordinat|supervis|overs)/i],
+  [/^(reduc|improv|increas|optimi[sz]|boost|streamlin|enhanc|accelerat)(e?d|ing)\b/i, /\b(reduc|improv|increas|optimi|boost|streamlin|enhanc|accelerat|cut|grew|rais|lower|fast|speed|drop|sav(ed|ing))|\bfrom\b.*\d.*\bto\b/i]
+];
+const HELPED = /\b(help(ed|ing)?|assist(ed|ing)?|contribut(ed|ing)|participat(ed|ing)|support(ed|ing))\b/i;
+const ONLY_HELPED = /^\W*(?:i\s+)?(?:also\s+)?(helped|helping|assisted|assisting|contributed|contributing|participated|participating|supported|supporting)\b/i;
+/** The cited lines that a clause is about, so a verb in one line can't excuse a claim about another. */
+function linesAbout(clause: string, source: string): string[] {
+  const words = [...new Set(clause.toLowerCase().match(/[\p{L}\p{N}]{3,}/gu) ?? [])];
+  const lines = source.split("\n").map(line => ({ line, shared: words.filter(w => line.toLowerCase().includes(w)).length }));
+  const most = Math.max(...lines.map(l => l.shared));
+  return lines.filter(l => l.shared === most).map(l => l.line);
+}
+/** Returns an action the line claims but its source doesn't, such as "Configured" for a line that never says who did it. */
+export function unsupportedAction(text: string, source: string, ownProject = false): string | null {
+  // Only verbs that start a clause are claims: "Configured X", "..., improving Y", "and deployed Z".
+  const clauses = text.split(/,\s*|;\s*|\s+(?:and|by|while|then)\s+/).map(c => c.replace(/^(?:successfully|also|then)\s+/i, "").trim());
+  for (const [i, clause] of clauses.entries()) for (const [claim, support] of ACTIONS) {
+    const word = clause.match(claim)?.[0];
+    if (!word) continue;
+    if (ownProject && /^(built|created|developed)$/i.test(word)) continue; // Listing a project as your own already says you made it.
+    const about = linesAbout(clause, source);
+    if (!about.some(line => support.test(line))) return `“${word}”`;
+    if (!i && support === MADE && about.every(line => ONLY_HELPED.test(line)) && !HELPED.test(text)) return `“${word}” for something you helped with`;
+  }
+  return null;
+}
 /** Returns why a rewritten line is not supported by the original CV, or null when it is fine. */
 export function unsupported(text: string, source: string, cv: string, keywords: Keyword[]): string | null {
   for (const [claim, support] of LEADERSHIP) { const word = text.match(claim)?.[0]; if (word && !support.test(source)) return `“${word}”`; }
@@ -69,13 +99,14 @@ export function groundResume(output: z.infer<typeof resumeSchema>, cv: string, k
       const cited = [...new Set(item.lines)].filter(n => map.has(n));
       if (!cited.length) continue; // Nothing in the CV supports this line.
       const source = cited.map(n => map.get(n)).join("\n");
-      const reason = unsupported(item.text, source, cv, keywords);
+      const action = item.type === "entry" ? null : unsupportedAction(stripBullet(item.text), source, /project/i.test(section.heading));
+      const reason = action ?? unsupported(item.text, source, cv, keywords);
       cited.forEach(n => used.add(n));
       if (!reason) { add(item.type, item.text); continue; }
       // In a list such as skills, remove only the entries that are not supported.
       const parts = item.text.split(/,\s+/);
       const kept = parts.filter(p => !unsupported(p, source, cv, keywords));
-      if (parts.length >= 3 && kept.length >= parts.length / 2 && !unsupported(kept.join(", "), source, cv, keywords)) {
+      if (!action && parts.length >= 3 && kept.length >= parts.length / 2 && !unsupported(kept.join(", "), source, cv, keywords)) {
         reverted.push(`${parts.filter(p => !kept.includes(p)).join(", ")} (not in your resume)`);
         add(item.type, kept.join(", ")); continue;
       }

@@ -153,6 +153,7 @@ Workspaces are separated by a random, HTTP-only cookie. For guests, clearing it 
 ```sh
 npm run typecheck
 npm test
+npm run eval   # scores the five cases in evals/cases.ts with the real AI model
 npm run build
 ```
 

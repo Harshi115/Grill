@@ -9,6 +9,7 @@
     "typecheck": "tsc --noEmit",
     "db:init": "node --env-file-if-exists=.env.local scripts/init-db.mjs",
     "test": "node --import tsx --test tests/*.test.ts",
+    "eval": "node --env-file-if-exists=.env.local --import tsx evals/run.ts",
     "telegram:setup": "node --env-file-if-exists=.env.local scripts/telegram-setup.mjs",
     "plan": "node --env-file-if-exists=.env.local scripts/set-plan.mjs"
   },

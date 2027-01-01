@@ -1,27 +1,25 @@
 import { randomInt } from "node:crypto";
 import { ApiError } from "./api";
-import { buildReport, checkResume, hasTerm, matchKeywords, resolveMatches } from "./ats";
+import { hasTerm } from "./ats";
 import { cardToText } from "./card-text";
 import { getCv, getInterview, getJob, getRequirements, getWorkspace, latestReport, latestVersion, listApplications, listChat, listInterviews, listJobs, listStories, saveWorkspace, type NewMessage } from "./data";
 import { query, transaction } from "./db";
-import { FieldError } from "./field-error";
 import { generateJson, ModelError } from "./gemini";
-import { cvLines, verifyDraft, verifyExtraction } from "./grounding";
+import { cvLines, verifyDraft } from "./grounding";
 import { statedFacts, unprovenSkills } from "./facts";
 import { readJobLink } from "./job-link";
 import { findJobs, searchLinks } from "./job-search";
 import { jobKeywords } from "./keywords";
 import { spend } from "./owner";
-import { matchRequirementsPrompt } from "./prompts/ats";
 import { coachPrompt } from "./prompts/coach";
 import { draftApplicationPrompt } from "./prompts/draft-application";
-import { extractRequirementsPrompt } from "./prompts/extract-requirements";
 import { findJobsPrompt } from "./prompts/find-jobs";
 import { routePrompt } from "./prompts/route";
 import { scoreAnswerPrompt } from "./prompts/score-answer";
 import { interviewPrompt, quizPrompt, reportSkills, salaryPrompt, storiesPrompt, type ReportSkill } from "./prompts/skills";
 import { optimizeResume, unsupported } from "./resume";
-import { ACTIONS, chatSchema, draftSchema, extractionSchema, interviewSchema, jobSearchSchema, matchSchema, quizSchema, reportSchema, routeSchema, scoreSchema, storiesSchema } from "./schemas";
+import { extractJob, makeReport, matchRequirements } from "./scoring";
+import { ACTIONS, chatSchema, draftSchema, interviewSchema, jobSearchSchema, quizSchema, reportSchema, routeSchema, scoreSchema, storiesSchema } from "./schemas";
 import type { AtsResult, ChatMessage, Cv, Interview, Job, ResumeNotes, Speech, Story } from "./types";
 
 type Reply = Omit<NewMessage, "role">;
@@ -37,10 +35,7 @@ async function createJob(owner: string, cvId: string | null, description: string
   const tags = await query<{ skill_tag: string }>(
     "SELECT r.skill_tag FROM requirements r JOIN jobs j ON j.id=r.job_id WHERE j.owner_id=$1 GROUP BY r.skill_tag ORDER BY count(*) DESC, r.skill_tag LIMIT 200", [owner]);
   await spend(owner);
-  const output = await generateJson({
-    system: extractRequirementsPrompt, input: { job_description: description, known_skill_tags: tags.map(t => t.skill_tag) },
-    schema: extractionSchema, validate: result => verifyExtraction(result, description)
-  });
+  const output = await extractJob(description, tags.map(t => t.skill_tag));
   return transaction(async client => {
     const [job] = (await client.query<Job>("INSERT INTO jobs(cv_id,title,company,description,owner_id) VALUES ($1,$2,$3,$4,$5) RETURNING *",
       [cvId, output.title, output.company, description, owner])).rows;
@@ -55,21 +50,11 @@ async function createJob(owner: string, cvId: string | null, description: string
 // ---- Resume skills ----
 
 async function scoreResume(owner: string, job: Job, cvId: string, content: string): Promise<AtsResult> {
-  // Short numbers, because the model can miscopy a long ID.
-  const requirements = (await getRequirements(job.id)).map((r, i) => ({ ...r, id: String(i + 1) }));
+  const requirements = await getRequirements(job.id);
   await spend(owner, job.keywords ? 1 : 2);
-  const [keywords, output] = await Promise.all([jobKeywords(job), generateJson({
-    system: matchRequirementsPrompt,
-    input: { requirements: requirements.map(r => ({ id: r.id, requirement: r.requirement, priority: r.priority })), cv_lines: cvLines(content) },
-    schema: matchSchema,
-    validate: result => {
-      const ids = new Set(result.matches.map(m => m.requirement_id));
-      const left = requirements.filter(r => !ids.has(r.id)).map(r => r.id);
-      if (left.length) throw new FieldError("matches", `there is no match for requirement_id ${left.join(", ")}`, [...ids]);
-    }
-  })]);
+  const [keywords, matched] = await Promise.all([jobKeywords(job), matchRequirements(requirements, content)]);
   job.keywords = keywords;
-  const report = buildReport(matchKeywords(keywords, content, job.description), resolveMatches(output, requirements, content), checkResume(content), output.fixes);
+  const report = makeReport(job.description, keywords, matched, content);
   await query("INSERT INTO ats_reports(job_id,cv_id,score,report) VALUES ($1,$2,$3,$4::jsonb)", [job.id, cvId, report.score, JSON.stringify(report)]);
   return report;
 }

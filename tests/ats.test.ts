@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { buildReport, checkResume, cleanKeywords, hasTerm, matchKeywords, resolveMatches } from "../lib/ats";
 import { honestAdvice, isStatement, looksLikeJob, looksLikeResume } from "../lib/agent";
-import { groundResume, unsupported } from "../lib/resume";
+import { groundResume, unsupported, unsupportedAction } from "../lib/resume";
 import { betterName } from "../lib/skill-names";
 import { resumeDiff } from "../lib/resume-diff";
 import type { Requirement } from "../lib/types";
@@ -120,4 +120,20 @@ test("rewrites cannot claim leadership the resume does not show", () => {
   assert.equal(unsupported("Managed the order service in Node.js.", line, line, []), "“Managed”");
   assert.equal(unsupported("Worked on the order service in Node.js.", line, line, []), null);
   assert.equal(unsupported("Managed releases.", "Release manager", "Release manager", []), null);
+});
+test("rewrites cannot claim an action or result the resume does not state", () => {
+  const pipeline = "GitHub Actions pipeline for every push";
+  for (const verb of ["Configured", "Built", "Set up", "Maintained", "Improved"]) assert.equal(unsupportedAction(`${verb} GitHub Actions pipeline for every push`, pipeline), `“${verb}”`);
+  assert.equal(unsupportedAction("Wrote unit tests, improving reliability", "wrote unit tests"), "“improving”");
+  assert.match(unsupportedAction("Built the order API", "Helped build the order API")!, /helped with/);
+  assert.equal(unsupportedAction("Configured a pipeline", "Software Developer, Demo Ltd\nPipeline for every push"), "“Configured”");
+  for (const [text, source] of [["Implemented a GitHub Actions pipeline", "Set up a GitHub Actions pipeline"], ["Reduced query time from 9s to 1s by adding indexes", "query time went from 9s to 1s by adding indexes"],
+    ["Wrote tests with Jest, increasing coverage from 40% to 78%", "wrote tests with Jest, coverage from 40% to 78%"], ["Maintained the order service", "responsible for order service"], ["Helped build the order API", "helped with the order API"], ["Worked on automated tests", "automated tests"]] as const) assert.equal(unsupportedAction(text, source), null, text);
+  assert.equal(unsupportedAction("Built an online store", "Shop - Online store", true), null);
+  assert.equal(unsupportedAction("Configured a GitHub Actions pipeline", pipeline, true), "“Configured”");
+  assert.equal(unsupportedAction("Wrote unit tests with Jest and configured GitHub Actions pipeline", `wrote unit tests with Jest\n${pipeline}`), "“configured”");
+  assert.equal(unsupportedAction("Built an API for 300 shops", "Built an API supporting 300 shops"), null);
+  const out = groundResume({ sections: [{ heading: "Experience", items: [{ type: "bullet", text: "Configured GitHub Actions pipeline, tests, and alerts", lines: [1] }] }] }, "GitHub Actions pipeline, tests, and alerts", []);
+  assert.equal(out.content, "EXPERIENCE\n- GitHub Actions pipeline, tests, and alerts");
+  assert.deepEqual(out.notes.reverted, ["Configured GitHub Actions pipeline, tests, and alerts (added “Configured”)"]);
 });
