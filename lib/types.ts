@@ -27,8 +27,10 @@ export interface Draft {
 }
 
 export interface Keyword { term: string; variants: string[]; priority: Priority }
-export type KeywordStatus = "exact" | "variant" | "missing";
-export interface KeywordResult extends Keyword { status: KeywordStatus; found: string | null }
+/** covered: a tool in the CV proves it (GitHub Actions for CI). similar: the CV has a tool that does the same job (Jest for Vitest). */
+export type KeywordStatus = "exact" | "covered" | "variant" | "similar" | "missing";
+/** `options` is set when the job accepts any one of several skills. */
+export interface KeywordResult extends Keyword { status: KeywordStatus; found: string | null; options?: string[] }
 export interface RequirementMatch {
   requirement: string; priority: Priority; status: "matched" | "partial" | "missing";
   evidence: string[]; advice: string
@@ -39,7 +41,8 @@ export interface AtsResult {
   parts: { keywords: number; requirements: number; structure: number };
   keywords: KeywordResult[]; requirements: RequirementMatch[]; checks: ResumeCheck[]; fixes: string[]
 }
-export interface ResumeNotes { changes: string[]; reverted: string[]; omitted: string[] }
+/** `diff` is computed by resumeDiff. `unchanged` says why when a rewrite altered nothing. Cards saved before these existed have neither. */
+export interface ResumeNotes { diff?: string[]; unchanged?: string; reverted: string[]; omitted: string[] }
 
 export interface Workspace { cv_id: string | null; job_id: string | null; mode: string | null }
 export interface Speech { seconds: number; words: number; fillers: { word: string; count: number }[] }

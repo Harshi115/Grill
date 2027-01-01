@@ -19,7 +19,7 @@ export function cardToText(card: Card): string {
       return [`Keywords ${r.parts.keywords}%, requirements ${r.parts.requirements}%, structure ${r.parts.structure}%`,
         list("Missing keywords", r.keywords.filter(k => k.status === "missing").map(k => k.term)), list("Fix these first", r.fixes)].filter(Boolean).join("\n\n");
     }
-    case "resume": return [card.after !== null && `Match score: ${card.after}`, card.content, list("What changed", card.notes.changes), list("Left out", card.notes.omitted)].filter(Boolean).join("\n\n");
+    case "resume": return [card.after !== null && `Match score: ${card.after}`, card.content, card.notes.unchanged ? `No changes were made, and here is why\n${card.notes.unchanged}` : list("What changed", card.notes.diff ?? []), list("Left out", card.notes.omitted)].filter(Boolean).join("\n\n");
     case "question": return `(${card.number} of ${card.total})`;
     case "feedback": return [`Score: ${card.score}/100`, list("What worked", card.strengths), list("What was missing", card.missing), card.speech && list("How you spoke", speechNotes(card.speech))].filter(Boolean).join("\n\n");
     case "interview_report": return [`Overall: ${card.average}/100 (${card.answered} of ${card.total} answered)`, list("Work on these", card.weakest.map(w => `${w.question} (${w.score}/100): ${w.missing.join("; ")}`)), card.speech && list("How you spoke", speechNotes(card.speech))].filter(Boolean).join("\n\n");

@@ -2,6 +2,7 @@
 import { useState } from "react";
 import { message as errorText, post } from "@/lib/client";
 import { cardToText, speechNotes } from "@/lib/card-text";
+import { betterName } from "@/lib/skill-names";
 import { parseResume, RESUME_STYLES, type ResumeStyle } from "@/lib/resume-lines";
 import type { AtsResult, Card, ChatContext, ChatMessage, DraftSegment, QuizQuestion, ResumeNotes, Speech } from "@/lib/types";
 
@@ -17,14 +18,15 @@ function Copy({ text }: { text: string }) {
 
 function ScoreCard({ report }: { report: AtsResult }) {
   const by = (status: string) => report.keywords.filter(k => k.status === status);
-  const missing = by("missing"), variants = by("variant"), exact = by("exact");
+  const missing = by("missing"), variants = by("variant").filter(k => betterName(k.term, k.found)), exact = [...by("exact"), ...by("variant").filter(k => !variants.includes(k))], covered = [...by("covered"), ...by("similar")];
   const failed = report.checks.filter(c => !c.ok);
   return <div className="card">
     <div className="score-top"><div className={`ring ${tone(report.score)}`}><strong>{report.score}</strong><span>of 100</span></div>
       <dl className="bars">{([["Keywords", report.parts.keywords], ["Requirements", report.parts.requirements], ["Structure", report.parts.structure]] as const).map(([name, value]) =>
         <div key={name}><dt>{name}</dt><dd><div className="track"><div className={tone(value)} style={{ width: `${value}%` }}/></div><b>{value}%</b></dd></div>)}</dl></div>
     {missing.length > 0 && <section><h3>Missing keywords</h3><ul className="chips">{missing.map(k => <li key={k.term} className={k.priority === "must-have" ? "chip low" : "chip"}>{k.term}{k.priority === "must-have" && <small>required</small>}</li>)}</ul><p className="muted small">Add one only if you really have that skill.</p></section>}
-    {variants.length > 0 && <section><h3>Use the job’s wording</h3><ul className="plain">{variants.map(k => <li key={k.term}>You wrote “{k.found}”. The job says <b>{k.term}</b>.</li>)}</ul></section>}
+    {variants.length > 0 && <section><h3>Use the standard name</h3><ul className="plain">{variants.map(k => <li key={k.term}>You wrote “{k.found}”. The standard name is <b>{betterName(k.term, k.found)}</b>.</li>)}</ul></section>}
+    {covered.length > 0 && <section><h3>Covered by what you have</h3><ul className="plain">{covered.map(k => <li key={k.term}><b>{k.term}</b>: {k.status === "covered" ? `your ${k.found} experience shows this.` : `you have ${k.found}, which does the same job.`}</li>)}</ul></section>}
     {report.fixes.length > 0 && <section><h3>Fix these first</h3><ol className="plain">{report.fixes.map((f, i) => <li key={i}>{f}</li>)}</ol></section>}
     {failed.length > 0 && <section><h3>Resume structure</h3><ul className="plain">{failed.map(c => <li key={c.label}>{c.tip}</li>)}</ul></section>}
     {exact.length > 0 && <details><summary>{exact.length} keyword{exact.length === 1 ? "" : "s"} found</summary><ul className="chips">{exact.map(k => <li key={k.term} className="chip good">{k.term}</li>)}</ul></details>}
@@ -104,7 +106,8 @@ function ResumeCard({ content, notes, before, after, onSaved }: { onSaved: Saved
     {problem && <p className="notice" role="alert">{problem}</p>}
     <div className="segmented" role="group" aria-label="Resume design">{RESUME_STYLES.map(s => <button key={s} type="button" aria-pressed={s === style} onClick={() => setStyle(s)}>{s}</button>)}</div>
     <ResumeSheet content={content} style={style}/>
-    {notes.changes.length > 0 && <section><h3>What changed</h3><ul className="plain">{notes.changes.map((c, i) => <li key={i}>{c}</li>)}</ul></section>}
+    {notes.unchanged && <section><h3>No changes were made, and here is why</h3><p>{notes.unchanged}</p></section>}
+    {!!notes.diff?.length && <section><h3>What changed</h3><ul className="plain">{notes.diff.map((c, i) => <li key={i}>{c}</li>)}</ul></section>}
     {notes.omitted.length > 0 && <details open><summary>{notes.omitted.length} line{notes.omitted.length === 1 ? "" : "s"} left out</summary><ul className="plain">{notes.omitted.map((l, i) => <li key={i}>{l}</li>)}</ul></details>}
     {notes.reverted.length > 0 && <details><summary>{notes.reverted.length} rewrite{notes.reverted.length === 1 ? "" : "s"} rejected</summary><p className="muted small">These added something you didn’t say, so your own wording was kept.</p><ul className="plain">{notes.reverted.map((l, i) => <li key={i}>{l}</li>)}</ul></details>}
   </div>;

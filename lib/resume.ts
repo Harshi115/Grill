@@ -3,7 +3,9 @@ import { hasTerm } from "./ats";
 import { generateJson } from "./gemini";
 import { cvLines } from "./grounding";
 import { optimizeResumePrompt } from "./prompts/optimize-resume";
+import { resumeDiff } from "./resume-diff";
 import { resumeSchema } from "./schemas";
+import { standardName } from "./skill-names";
 import type { Keyword, ResumeNotes } from "./types";
 
 const stripBullet = (s: string) => s.replace(/^[\s•●▪◦*–—-]+/, "").trim();
@@ -70,8 +72,12 @@ export function groundResume(output: z.infer<typeof resumeSchema>, cv: string, k
   }
   const headings = /^(summary|profile|objective|(work |professional )?experience|employment|education|(technical |key )?skills|projects|certifications?|achievements|awards|languages|interests|contact)[\s:]*$/i;
   const omitted = lines.filter(l => !used.has(l.line) && !headings.test(l.text) && /[\p{L}\p{N}]/u.test(l.text)).map(l => l.text);
-  return { content: blocks.join("\n\n"), notes: { changes: output.changes, reverted, omitted } };
+  return { content: blocks.join("\n\n"), notes: { reverted, omitted } };
 }
+
+const whyUnchanged = (reverted: string[]) => reverted.length
+  ? `${reverted.length === 1 ? "One rewrite was" : `${reverted.length} rewrites were`} rejected for adding something your resume doesn’t say, so your own wording was kept: ${reverted.join("; ")}.`
+  : "The rewrite came back with the same wording as your resume. Facts you haven’t stated are never added.";
 
 export async function optimizeResume(original: string, job?: { title: string; description: string; keywords: Keyword[] } | null, facts = "", instruction?: string) {
   const keywords = job?.keywords ?? [];
@@ -83,7 +89,7 @@ export async function optimizeResume(original: string, job?: { title: string; de
     system: optimizeResumePrompt,
     input: {
       cv_lines: lines, instruction: instruction ?? null, target_role: job?.title ?? null, job_description: job?.description ?? null,
-      job_keywords: keywords.map(k => ({ term: k.term, also_known_as: k.variants }))
+      job_keywords: keywords.map(k => ({ term: standardName(k.term), also_known_as: k.variants }))
     },
     schema: resumeSchema,
     validate: result => { if (!groundResume(result, cv, keywords, ownLines).content) throw new Error("Empty resume"); }
@@ -91,5 +97,7 @@ export async function optimizeResume(original: string, job?: { title: string; de
   const result = groundResume(output, cv, keywords, ownLines);
   const own = new Set(cvLines(original).map(l => l.text));
   result.notes.omitted = result.notes.omitted.filter(l => own.has(l));
+  result.notes.diff = resumeDiff(original, result.content);
+  if (!result.notes.diff.length) result.notes.unchanged = whyUnchanged(result.notes.reverted);
   return result;
 }

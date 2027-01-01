@@ -63,7 +63,7 @@ async function scoreResume(owner: string, job: Job, cvId: string, content: strin
     }
   })]);
   job.keywords = keywords;
-  const report = buildReport(matchKeywords(keywords, content), resolveMatches(output, requirements, content), checkResume(content), output.fixes);
+  const report = buildReport(matchKeywords(keywords, content, job.description), resolveMatches(output, requirements, content), checkResume(content), output.fixes);
   await query("INSERT INTO ats_reports(job_id,cv_id,score,report) VALUES ($1,$2,$3,$4::jsonb)", [job.id, cvId, report.score, JSON.stringify(report)]);
   return report;
 }
@@ -88,7 +88,7 @@ async function rewriteResume(owner: string, cv: Cv, job: Job | null, edit?: stri
   // The new resume is already saved, so a scoring problem must not hide it.
   const after = job ? await scoreResume(owner, job, cv.id, content).then(r => r.score, () => null) : null;
   return {
-    content: edit ? "I’ve updated your resume. Check the change below." : job ? `Here’s your resume tailored to ${job.title} at ${job.company}. Read every line before you send it.` : "Here’s an improved version of your resume. Read every line before you send it.",
+    content: notes.unchanged ? "No changes were made to your resume. The reason is below." : edit ? "I’ve updated your resume. Check the change below." : job ? `Here’s your resume tailored to ${job.title} at ${job.company}. Read every line before you send it.` : "Here’s an improved version of your resume. Read every line before you send it.",
     card: { type: "resume", content, notes, before, after },
     follow_ups: job ? ["What is still missing?", "Write a cover letter", "Start interview practice"] : ["Make the summary shorter", "What should I improve next?"]
   };
@@ -241,7 +241,7 @@ export async function saveEditedResume(owner: string, content: string): Promise<
   await saveWorkspace(owner, { ...ws, cv_id: cv.id });
   return query<ChatMessage>("INSERT INTO chat_messages(owner_id,role,content,follow_ups,card) VALUES ($1,'coach',$2,$3::jsonb,$4::jsonb) RETURNING id::int,role,content,follow_ups,card",
     [owner, "Saved. This is now your main resume, and I’ll use it from here on.", JSON.stringify([ws.job_id ? "Score my resume again" : "Check my resume against a job", "What would a recruiter think of it?"]),
-      JSON.stringify({ type: "resume", content, notes: { changes: [], omitted: [], reverted: [] }, before: null, after: null })]);
+      JSON.stringify({ type: "resume", content, notes: { omitted: [], reverted: [] }, before: null, after: null })]);
 }
 
 // ---- Tracking ----
@@ -464,7 +464,7 @@ export async function runAgent(owner: string, { message, file, voice, speech = n
       }
     });
     if (cv && ["recruiter_view", "improve_bullets", "linkedin", "prep_sheet", "tough_questions"].includes(skill)) {
-      const known = `${cv.content}\n${cv.facts}`, missing = match?.report.keywords.filter(k => k.status === "missing").map(k => k.term) ?? [];
+      const known = `${cv.content}\n${cv.facts}`, missing = match?.report.keywords.filter(k => k.status === "missing").flatMap(k => k.options ?? [k.term]) ?? [];
       output.sections.forEach(s => { s.items = s.items.map(i => honestAdvice(i, known, missing)); });
     }
     return { content: output.summary, card: { type: "report", sections: output.sections }, follow_ups: output.follow_ups };
@@ -499,7 +499,7 @@ export async function runAgent(owner: string, { message, file, voice, speech = n
       const { content, notes } = await optimizeResume(source);
       cv = await createCv(owner, "Resume built in chat", content);
       ws.cv_id = cv.id;
-      say({ content: "I built this from what you told me. Tell me anything to add or change.", card: { type: "resume", content, notes: { ...notes, omitted: [] }, before: null, after: null }, follow_ups: ["What is missing from it?", "Check my resume against a job"] });
+      say({ content: "I built this from what you told me. Tell me anything to add or change.", card: { type: "resume", content, notes: { reverted: notes.reverted, omitted: [] }, before: null, after: null }, follow_ups: ["What is missing from it?", "Check my resume against a job"] });
       break;
     }
     case "interview":

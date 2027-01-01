@@ -3,6 +3,8 @@ import test from "node:test";
 import { buildReport, checkResume, cleanKeywords, hasTerm, matchKeywords, resolveMatches } from "../lib/ats";
 import { honestAdvice, isStatement, looksLikeResume } from "../lib/agent";
 import { groundResume, unsupported } from "../lib/resume";
+import { betterName } from "../lib/skill-names";
+import { resumeDiff } from "../lib/resume-diff";
 import type { Requirement } from "../lib/types";
 
 test("keyword search matches whole terms only", () => {
@@ -38,18 +40,56 @@ test("structure checks need real contact details and sections", () => {
 test("tailored resume cannot add numbers, skills or names", () => {
   const cv = "Sam Sample\nHelped build a Postgres database at Demo Ltd\nWrote unit tests\nVolunteer mentor";
   const item = (text: string, lines: number[]) => ({ type: "bullet" as const, text, lines });
-  const { content, notes } = groundResume({ changes: [], sections: [{ heading: "Experience", items: [
+  const { content, notes } = groundResume({ sections: [{ heading: "Experience", items: [
     item("Helped build a PostgreSQL (Postgres) database at Demo Ltd", [2]), item("Wrote 500 unit tests", [3]),
     item("Wrote unit tests with Docker", [3]), item("Wrote unit tests for Google", [3]), item("Managed a team", [])] }] }, cv,
     [{ term: "PostgreSQL", variants: ["Postgres"], priority: "must-have" }, { term: "Docker", variants: [], priority: "must-have" }]);
   assert.equal(content, "EXPERIENCE\n- Helped build a PostgreSQL (Postgres) database at Demo Ltd\n- Wrote unit tests");
   assert.equal(notes.reverted.length, 3);
   // Lists lose only the unsupported entry, and a chat message is evidence but is never pasted in.
-  const edited = groundResume({ changes: [], sections: [{ heading: "Skills", items: [
+  const edited = groundResume({ sections: [{ heading: "Skills", items: [
     { type: "text", text: "Git, Jest, SQL, Docker", lines: [1, 2] }, { type: "text", text: "Docker expert at Google", lines: [2] }] }] }, "Git, Jest\ni also used docker, add that",
     [{ term: "SQL", variants: [], priority: "must-have" }], 1);
   assert.equal(edited.content, "SKILLS\nGit, Jest, Docker");
   assert.deepEqual(notes.omitted, ["Sam Sample", "Volunteer mentor"]);
+});
+test("the change list is the real difference between the two resumes", () => {
+  const cv = "Sam Sample\nSkills:\nReact, Git\nExperience\n• Built a shop dashboard in\nReact for 300 users\n* Wrote unit tests";
+  const same = "Sam Sample\n\nSKILLS\nReact, Git\n\nEXPERIENCE\n- Built a shop dashboard in React for 300 users\n- Wrote unit tests";
+  assert.deepEqual(resumeDiff(cv, same), []);
+  assert.deepEqual(resumeDiff(cv, same.replace("Wrote unit tests", "Wrote React unit tests")), ["“Wrote unit tests” → “Wrote React unit tests”"]);
+  assert.deepEqual(resumeDiff("A one\nB two\nC three", "A one\nC three\nD four"), ["Added: “D four”", "Removed: “B two”"]);
+  assert.deepEqual(resumeDiff("A one\nB two\nC three", "C three\nA one\nB two"), ["Moved: “C three”"]);
+});
+test("alternatives and equivalent tools are not gaps", () => {
+  const k = (term: string, variants: string[] = [], priority: "must-have" | "nice-to-have" = "must-have") => ({ term, variants, priority });
+  const show = (list: ReturnType<typeof k>[], cv: string, job = "") => matchKeywords(list, cv, job).map(r => [r.term, r.status, r.found]);
+  const job = "Unit and integration testing (Jest or Vitest). AWS, Azure, or GCP. Docker and Helm.";
+  const list = ["Jest", "Vitest", "AWS", "Azure", "GCP", "Docker", "Helm"].map(t => k(t));
+  assert.deepEqual(show(list, "Jest, Azure, Docker", job), [["Jest or Vitest", "exact", "Jest"], ["AWS or Azure or GCP", "exact", "Azure"], ["Docker", "exact", "Docker"], ["Helm", "missing", null]]);
+  assert.deepEqual(matchKeywords(list, "Docker, Helm", job)[0], { ...k("Jest or Vitest"), status: "missing", found: null, options: ["Jest", "Vitest"] });
+  assert.deepEqual(cleanKeywords({ keywords: [k("Jest or Vitest")] }, job).map(x => x.term), ["Jest", "Vitest"]);
+  assert.deepEqual(show([k("CI/CD"), k("CI pipelines"), k("Vitest"), k("Jenkins")], "GitHub Actions pipeline, Jest"), [["CI/CD", "covered", "GitHub Actions"], ["CI pipelines", "covered", "GitHub Actions"], ["Vitest", "similar", "Jest"], ["Jenkins", "similar", "GitHub Actions"]]);
+  assert.equal(show([k("integration testing")], "Wrote unit and integration tests")[0][1], "covered");
+  // Java is not JavaScript, even if the model calls one a variant of the other. Frameworks and clouds are real gaps.
+  assert.deepEqual(show([k("Java", ["JavaScript", "JS"]), k("Angular"), k("AWS")], "JavaScript, JS, React, Azure").map(r => r[1]), ["missing", "missing", "missing"]);
+  const r = [{ id: "a", requirement: "Experience with CI", priority: "must-have" }, { id: "b", requirement: "Java", priority: "must-have" }] as Requirement[];
+  assert.deepEqual(resolveMatches({ matches: [], fixes: [] }, r, "JavaScript\nGitHub Actions pipeline").map(m => [m.status, m.evidence]), [["partial", ["GitHub Actions pipeline"]], ["missing", []]]);
+  // Having Jest must still never let a rewrite claim Vitest.
+  assert.equal(unsupported("Wrote tests with Vitest", "Wrote tests", "Jest", [k("Jest"), k("Vitest")]), "“Vitest”");
+});
+test("a correct spelling is never corrected to match the posting", () => {
+  const match = (term: string, cv: string, variants: string[] = []) => matchKeywords([{ term, variants, priority: "must-have" }], cv)[0];
+  const hint = (term: string, cv: string, variants: string[] = []) => { const r = match(term, cv, variants); return betterName(r.term, r.found); };
+  assert.deepEqual([match("Postgres SQL", "PostgreSQL").term, match("Postgres SQL", "PostgreSQL").status], ["PostgreSQL", "exact"]);
+  assert.equal(hint("Postgres SQL", "PostgreSQL", ["PostgreSQL"]), null);
+  assert.equal(hint("Postgres SQL", "Postgres"), "PostgreSQL");
+  assert.equal(hint("React.js", "React"), null);
+  assert.equal(hint("Kubernetes", "K8s"), "Kubernetes");
+  assert.equal(hint("Vitest", "Jest"), null);
+  assert.equal(hint("REST APIs", "web services", ["web services"]), null);
+  // Score cards saved before this fix hold the posting's spelling, and must not show the old advice either.
+  assert.equal(betterName("Postgres SQL", "PostgreSQL"), null);
 });
 test("statements during practice are answers, questions and requests are not", () => {
   assert.ok(isStatement("I used Node.js and TypeScript for four years at Demo Ltd"));

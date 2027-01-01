@@ -2,9 +2,14 @@ import type { Metadata } from "next";
 import type { ReactNode } from "react";
 import "./globals.css";
 
+const title = "Grill: your career coach";
+const description = "One chat for your resume, ATS score, job applications and interview practice.";
 export const metadata: Metadata = {
-  title: "Grill: your career coach",
-  description: "One chat for your resume, ATS score, job applications and interview practice.",
+  // Link previews need full addresses. Next adds the favicon and preview picture from the files in this folder.
+  metadataBase: new URL(`https://${process.env.VERCEL_PROJECT_PRODUCTION_URL ?? "grill-mu.vercel.app"}`),
+  title, description,
+  openGraph: { type: "website", siteName: "Grill", url: "/", title, description },
+  twitter: { card: "summary_large_image", title, description },
   robots: { index: false, follow: false }
 };
 export const dynamic = "force-dynamic";

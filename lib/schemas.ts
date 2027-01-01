@@ -53,8 +53,7 @@ export const resumeSchema = z.object({
     items: z.array(z.object({
       type: z.enum(["text", "entry", "bullet"]), text: text(1500), lines: z.array(z.number().int()).max(60).default([])
     })).max(80)
-  })).min(1).max(15),
-  changes: z.array(text(400)).max(10).default([])
+  })).min(1).max(15)
 });
 export const chatSchema = z.object({ answer: text(8000), follow_ups: z.array(text(200)).max(4).default([]) });
 
