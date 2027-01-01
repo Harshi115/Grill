@@ -4,6 +4,7 @@ import { hasTerm } from "./ats";
 const SAME = [
   ["PostgreSQL", "Postgres", "Postgres SQL"], ["MySQL"], ["MariaDB"], ["SQL Server", "MS SQL", "MSSQL"], ["SQLite"], ["Oracle Database", "Oracle DB"], ["MongoDB", "Mongo"],
   ["Java"], ["JavaScript", "JS", "ECMAScript"], ["TypeScript", "TS"], ["Go", "Golang"], ["React", "React.js"], ["Vue", "Vue.js"], ["Next.js"], ["Node.js", "Node"], ["Express", "Express.js"],
+  ["Python"], ["Angular"], ["GraphQL"], ["Kafka", "Apache Kafka"], ["Redis"], ["Docker"], ["Azure", "Microsoft Azure"],
   ["Kubernetes", "K8s"], ["AWS", "Amazon Web Services"], ["GCP", "Google Cloud Platform", "Google Cloud"], ["Tailwind CSS", "Tailwind"],
   ["GitHub Actions"], ["GitLab CI", "GitLab CI/CD"], ["Jenkins"], ["CircleCI"], ["Travis CI"], ["Azure Pipelines"], ["Buildkite"], ["TeamCity"], ["Bitbucket Pipelines"],
   ["Jest"], ["Vitest"], ["Mocha"], ["pytest"], ["unittest"], ["Cypress"], ["Playwright"], ["Selenium"],
@@ -28,6 +29,7 @@ const FAMILIES: { broad: string[]; tools: string[] }[] = [
 ];
 
 const key = (s: string) => s.toLowerCase().replace(/[\s.-]+/g, "");
+export const isKnownSkill = (term: string) => !!term && SAME.some(names => names.some(n => key(n) === key(term)));
 export const namesOf = (term: string): string[] => SAME.find(names => names.some(n => key(n) === key(term))) ?? [term];
 /** False when both names are known and mean different things, such as Java and JavaScript, or Jest and Vitest. */
 export const sameSkill = (a: string, b: string) => key(a) === key(b) || namesOf(a) === namesOf(b) || !SAME.includes(namesOf(b));

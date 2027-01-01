@@ -20,7 +20,8 @@ test("one chat handles resume, job, score, rewrite, practice, writing and voice"
   assert.match(tailored.content, /Developed a React dashboard/); assert.doesNotMatch(tailored.content, /40/);
   assert.equal(tailored.notes.reverted.length, 1); assert.equal(typeof tailored.after, "number");
   // A new fact counts only when it is recognized as one.
-  assert.doesNotMatch(card((await say("Mention Docker", { action: "edit_resume" })).replies[0], "resume").content, /Used Docker/);
+  // Even when the router wrongly marks a request as a fact.
+  for (const adds_facts of [false, true]) { const asked = (await say("Mention Docker", { action: "edit_resume", adds_facts })).replies[0]; assert.match(asked.content, /haven’t added Docker/); assert.equal(asked.card ?? null, null); }
   assert.match(card((await say("I also used Docker at the shop", { action: "edit_resume", adds_facts: true })).replies[0], "resume").content, /Used Docker/);
 
   // Facts added in the chat stay available to later rewrites.

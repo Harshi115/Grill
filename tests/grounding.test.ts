@@ -11,15 +11,15 @@ test("CV evidence uses physical 1-based lines and exact source quotations", () =
     {kind:"gap",text:"[needs your input: why you want to join this company]",evidence:[]}
   ]});
   assert.doesNotThrow(() => verifyDraft(good,lines));
-  assert.throws(() => verifyDraft(good,cvLines("Different CV")),/Invalid CV evidence/);
+  assert.throws(() => verifyDraft(good,cvLines("Different CV")),/not an exact quote/);
   assert.equal(draftSchema.safeParse({segments:[{kind:"claim",text:"I led a team",evidence:[]}]}).success,false);
   assert.equal(draftSchema.safeParse({segments:[{kind:"gap",text:"I led a team",evidence:[]}]}).success,false);
 });
 test("requirement quotes must be present in the source", () => {
   const output = extractionSchema.parse({title:"Engineer",company:"Example",requirements:[{requirement:"Know React",priority:"must-have",skill_tag:"react",source_quote:"React experience required"}]});
   assert.doesNotThrow(() => verifyExtraction(output,"React experience\nrequired"));
-  assert.throws(() => verifyExtraction(output,"Python required"),/does not appear/);
-  assert.equal(extractionSchema.safeParse({...output,requirements:[{...output.requirements[0],skill_tag:"Bad Tag"}]}).success,false);
+  assert.throws(() => verifyExtraction(output,"Python required"),/none of these appear/);
+  assert.equal(extractionSchema.parse({...output,requirements:[{...output.requirements[0],skill_tag:"Bad Tag"}]}).requirements[0].skill_tag,"bad-tag");
 });
 test("each requirement gets exactly one question", () => {
   const ids = ["76f134b9-dc1f-456e-85ba-1822032cb68e","31cf411c-8388-4e9e-9e1f-dc603ead5565"];

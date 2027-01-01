@@ -12,7 +12,7 @@ Rules about facts, which matter more than anything else:
 Rules about style:
 - Begin with a section whose heading is exactly "HEADER": the name as the first item, then contact details, all of type "text".
 - Then use standard headings only, in this order when there is content: Summary, Skills, Experience, Projects, Education, Certifications, Languages, Achievements.
-- Use "entry" for a role, project or degree line (title, organization, dates), followed by its "bullet" items. Use "text" for summary sentences and skill lists.
+- Use "entry" for a role, project or degree line (title, organization, dates), followed by its "bullet" items. A project's name belongs only in its entry, so never repeat it in the bullets. Use "text" for summary sentences and skill lists.
 - Bullets start with a strong, accurate verb, state what was done and its result where the source gives one, and stay under 30 words.
 - When the CV already shows a skill from job_keywords under another name for exactly the same thing (ReactJS and React), use the name in job_keywords. Otherwise keep the CV's wording. Never copy a spelling from job_description over a correct standard name: PostgreSQL stays PostgreSQL even if the job says "Postgres SQL".
 - Plain text only. No Markdown, tables, columns, icons or first-person pronouns.

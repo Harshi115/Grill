@@ -1,5 +1,6 @@
 import type { z } from "zod";
 import { hasTerm } from "./ats";
+import { FieldError } from "./field-error";
 import { generateJson } from "./gemini";
 import { cvLines } from "./grounding";
 import { optimizeResumePrompt } from "./prompts/optimize-resume";
@@ -31,6 +32,20 @@ export function unsupported(text: string, source: string, cv: string, keywords: 
   return name ? `“${name}”` : null;
 }
 
+/** Removes a project's name from the start of its description, and returns "" when nothing new is left. */
+export function withoutName(entry: string, text: string): string {
+  if (!entry) return text;
+  let rest = text;
+  for (const name of [entry, entry.split(/\s*[|,(:–—]|\s-\s/)[0].trim()]) {
+    if (name.length < 2 || !text.toLowerCase().startsWith(name.toLowerCase())) continue;
+    const after = text.slice(name.length);
+    if (!after.trim()) return "";
+    const described = after.match(/^\s*(?:\([^)]*\)\s*)?[:|,–—-]+\s+(\S[\s\S]*)$/)?.[1];
+    if (described) { rest = described[0].toUpperCase() + described.slice(1); break; }
+  }
+  return rest !== text && entry.toLowerCase().includes(rest.toLowerCase()) ? "" : rest;
+}
+
 /**
  * Checks every generated line against the CV lines it cites, and restores the original wording when it goes too far.
  * Lines after `ownLines` are chat messages: they count as evidence but are never copied into the resume.
@@ -44,26 +59,31 @@ export function groundResume(output: z.infer<typeof resumeSchema>, cv: string, k
   const blocks: string[] = [];
   for (const section of output.sections) {
     const rows: string[] = [];
+    let entry = "";
+    const add = (type: string, line: string) => {
+      const body = stripBullet(line).replace(/\s*\n\s*/g, " "), own = type === "entry" ? body : withoutName(entry, body);
+      if (type === "entry") entry = body;
+      if (own) rows.push((type === "bullet" ? "- " : "") + own);
+    };
     for (const item of section.items) {
       const cited = [...new Set(item.lines)].filter(n => map.has(n));
       if (!cited.length) continue; // Nothing in the CV supports this line.
-      const bullet = item.type === "bullet" ? "- " : "";
       const source = cited.map(n => map.get(n)).join("\n");
       const reason = unsupported(item.text, source, cv, keywords);
       cited.forEach(n => used.add(n));
-      if (!reason) { rows.push(bullet + stripBullet(item.text).replace(/\s*\n\s*/g, " ")); continue; }
+      if (!reason) { add(item.type, item.text); continue; }
       // In a list such as skills, remove only the entries that are not supported.
       const parts = item.text.split(/,\s+/);
       const kept = parts.filter(p => !unsupported(p, source, cv, keywords));
       if (parts.length >= 3 && kept.length >= parts.length / 2 && !unsupported(kept.join(", "), source, cv, keywords)) {
         reverted.push(`${parts.filter(p => !kept.includes(p)).join(", ")} (not in your resume)`);
-        rows.push(bullet + stripBullet(kept.join(", "))); continue;
+        add(item.type, kept.join(", ")); continue;
       }
       reverted.push(`${item.text} (added ${reason})`);
       for (const n of cited) {
         if (restored.has(n) || n > ownLines) continue;
         restored.add(n);
-        rows.push(bullet + stripBullet(map.get(n)!));
+        add(item.type, map.get(n)!);
       }
     }
     if (!rows.length) continue;
@@ -92,7 +112,7 @@ export async function optimizeResume(original: string, job?: { title: string; de
       job_keywords: keywords.map(k => ({ term: standardName(k.term), also_known_as: k.variants }))
     },
     schema: resumeSchema,
-    validate: result => { if (!groundResume(result, cv, keywords, ownLines).content) throw new Error("Empty resume"); }
+    validate: result => { if (!groundResume(result, cv, keywords, ownLines).content) throw new FieldError("sections", "no line has text together with valid line numbers", result.sections.map(s => s.heading)); }
   });
   const result = groundResume(output, cv, keywords, ownLines);
   const own = new Set(cvLines(original).map(l => l.text));

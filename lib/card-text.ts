@@ -27,6 +27,7 @@ export function cardToText(card: Card): string {
     case "report": return card.sections.map(s => list(s.heading, s.items)).join("\n\n");
     case "table": return card.rows.map(r => r.map((v, i) => `${card.columns[i]}: ${v}`).join("\n")).join("\n\n");
     case "stories": return card.stories.map(s => `${s.title}\nSituation: ${s.situation}\nTask: ${s.task}\nAction: ${s.action}\nResult: ${s.result}\nUse it for: ${s.fits.join("; ")}`).join("\n\n");
+    case "jobs": return [...card.jobs.map(j => `${j.title}, ${j.company} (${j.location})${j.matches.length ? `\nMentions: ${j.matches.join(", ")}` : ""}\n${j.url}`), list("Search more", card.searches.map(s => `${s.site}: ${s.url}`))].filter(Boolean).join("\n\n");
     case "quiz": return [...card.questions.map((q, i) => `${i + 1}. ${q.question}\n${q.options.map((o, j) => `${"ABCD"[j]}) ${o}`).join("\n")}`), `Answers\n${card.questions.map((q, i) => `${i + 1}. ${"ABCD"[q.answer]}: ${q.why}`).join("\n")}`].join("\n\n");
     default: return "";
   }

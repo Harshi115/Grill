@@ -1,5 +1,6 @@
 import { cleanKeywords } from "./ats";
 import { query } from "./db";
+import { FieldError } from "./field-error";
 import { generateJson } from "./gemini";
 import { extractKeywordsPrompt } from "./prompts/ats";
 import { keywordsSchema } from "./schemas";
@@ -10,7 +11,7 @@ export async function jobKeywords(job: Job): Promise<Keyword[]> {
   if (job.keywords) return job.keywords;
   const output = await generateJson({
     system: extractKeywordsPrompt, input: { job_description: job.description }, schema: keywordsSchema,
-    validate: result => { if (!cleanKeywords(result, job.description).length) throw new Error("No keywords found"); }
+    validate: result => { if (!cleanKeywords(result, job.description).length) throw new FieldError("keywords", "none of these terms appear in the job description", result.keywords.map(k => k.term)); }
   });
   const keywords = cleanKeywords(output, job.description);
   const [row] = await query<{ keywords: Keyword[] }>(

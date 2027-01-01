@@ -9,7 +9,7 @@ Return JSON. Always include "action". Include the other keys only when they appl
 - "reads_job_link": true when the message has a link to a job posting.
 - "attachment": "resume", "job" or "other" when a file is attached.
 - "use_job": the number of a job in jobs when the person refers to a saved job other than current_job.
-- "adds_facts": true when the message states new facts about the person that belong in the resume ("I also used Docker at Demo Ltd").
+- "adds_facts": true only when the person says they did or have something that belongs in the resume ("I also used Docker at Demo Ltd"). A bare request such as "add Kubernetes experience" states no fact, so leave it out.
 - "interview_kind": "hr", "technical", "behavioral", "manager" or "coding" when they name that type of interview. "interview_level": "easy", "medium" or "hard" when they name a difficulty.
 - "status": for action track: "saved", "applied", "interview", "offer", "rejected" or "withdrawn". Also "company" and "role" if named.
 - "name": for create_group the group's name; for join_group the person's own name.
@@ -35,7 +35,8 @@ Return JSON. Always include "action". Include the other keys only when they appl
   "progress": how their scores have changed over time.
   "learning_plan": a plan to learn missing skills.
   "project_ideas": projects to build to prove or gain skills.
-  "career_paths": which careers or roles suit them.
+  "career_paths": which careers or roles suit them, as advice.
+  "find_jobs": find, search for or recommend real job openings, vacancies or job links for them.
   "job_check": whether a job posting is real, fake, a scam or has red flags.
   "prep_sheet": a prep sheet, summary or day-by-day plan for an upcoming interview.
   "tough_questions": how to explain a career gap, layoff, firing, job hopping, low marks, no experience or a weakness.

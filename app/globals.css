@@ -100,6 +100,7 @@ blockquote{margin:6px 0;padding:7px 11px;border-radius:8px;background:var(--soft
 .matches{list-style:none;margin:0;padding:0;display:grid;gap:14px}
 .matches li{display:grid;grid-template-columns:84px minmax(0,1fr);gap:12px;align-items:start}
 .matches .chip{text-align:center;text-transform:capitalize}
+.jobs{list-style:none;margin:0;padding:0}.jobs>li{display:flex;justify-content:space-between;align-items:center;gap:16px;padding:14px 0;border-bottom:1px solid var(--line)}.jobs>li:first-child{padding-top:0}.jobs>li>div{display:grid;gap:6px;min-width:0}.jobs a{font-weight:600;color:inherit;text-underline-offset:3px}.jobs .button{flex:none}.card p a{color:inherit}
 .card-bar{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap}
 .button-row{display:flex;flex-wrap:wrap;gap:8px}
 .button{display:inline-flex;align-items:center;min-height:38px;padding:6px 14px;border-radius:9px;border:1px solid transparent;font-weight:600;font-size:14px;white-space:nowrap;text-decoration:none}

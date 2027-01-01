@@ -7,7 +7,7 @@ import CardView from "./cards";
 import { icons } from "./icons";
 import { useRecorder } from "./use-recorder";
 
-const starters = ["Check my resume against a job", "Build a resume with me", "How do I answer “Tell me about yourself”?", "Run a mock interview", "What can you do?"];
+const starters = ["Check my resume against a job", "Find jobs that fit my resume", "Build a resume with me", "How do I answer “Tell me about yourself”?", "Run a mock interview", "What can you do?"];
 type Outgoing = { message: string; file: { name: string; text: string } | null; voice: boolean; speech?: Speech };
 const KINDS: Record<string, string> = { hr: "HR", technical: "Technical", behavioral: "Behavioral", manager: "Manager", coding: "Coding", job: "Job" };
 
@@ -156,7 +156,7 @@ export default function Chat({ history, initialContext, email, expired }: { hist
         : <div key={m.id} className="from-coach">
           {m.card?.type === "question" && <p className="muted small">{KINDS[m.card.kind] ?? "Interview"} question {m.card.number} of {m.card.total}, {m.card.level}. Tests: {m.card.requirement}</p>}
           <div className={m.card?.type === "question" ? "words question" : "words"}><Reply text={m.content}/></div>
-          {m.card && <CardView card={m.card} onSaved={r => { setItems(prev => [...prev, ...r.messages]); setContext(r.context); setTimeout(() => end.current?.scrollIntoView({ behavior: "smooth" }), 50); }}/>}
+          {m.card && <CardView card={m.card} onAsk={busy || live ? undefined : message => send({ message, file: null, voice: false })} onSaved={r => { setItems(prev => [...prev, ...r.messages]); setContext(r.context); setTimeout(() => end.current?.scrollIntoView({ behavior: "smooth" }), 50); }}/>}
           <button type="button" className="listen" disabled={live} onClick={() => speaking === m.id ? hush() : speak(m.id, m.content)}>{speaking === m.id ? icons.stop : icons.speaker}{speaking === m.id ? "Stop" : "Listen"}</button>
         </div>)}
         {pending && <><div className="from-user"><Sent content={pending.message} file={pending.file?.name} voice={pending.voice}/></div><Working/></>}

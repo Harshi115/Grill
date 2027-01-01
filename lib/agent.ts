@@ -4,20 +4,24 @@ import { buildReport, checkResume, hasTerm, matchKeywords, resolveMatches } from
 import { cardToText } from "./card-text";
 import { getCv, getInterview, getJob, getRequirements, getWorkspace, latestReport, latestVersion, listApplications, listChat, listInterviews, listJobs, listStories, saveWorkspace, type NewMessage } from "./data";
 import { query, transaction } from "./db";
+import { FieldError } from "./field-error";
 import { generateJson, ModelError } from "./gemini";
 import { cvLines, verifyDraft, verifyExtraction } from "./grounding";
+import { statedFacts, unprovenSkills } from "./facts";
 import { readJobLink } from "./job-link";
+import { findJobs, searchLinks } from "./job-search";
 import { jobKeywords } from "./keywords";
 import { spend } from "./owner";
 import { matchRequirementsPrompt } from "./prompts/ats";
 import { coachPrompt } from "./prompts/coach";
 import { draftApplicationPrompt } from "./prompts/draft-application";
 import { extractRequirementsPrompt } from "./prompts/extract-requirements";
+import { findJobsPrompt } from "./prompts/find-jobs";
 import { routePrompt } from "./prompts/route";
 import { scoreAnswerPrompt } from "./prompts/score-answer";
 import { interviewPrompt, quizPrompt, reportSkills, salaryPrompt, storiesPrompt, type ReportSkill } from "./prompts/skills";
 import { optimizeResume, unsupported } from "./resume";
-import { ACTIONS, chatSchema, draftSchema, extractionSchema, interviewSchema, matchSchema, quizSchema, reportSchema, routeSchema, scoreSchema, storiesSchema } from "./schemas";
+import { ACTIONS, chatSchema, draftSchema, extractionSchema, interviewSchema, jobSearchSchema, matchSchema, quizSchema, reportSchema, routeSchema, scoreSchema, storiesSchema } from "./schemas";
 import type { AtsResult, ChatMessage, Cv, Interview, Job, ResumeNotes, Speech, Story } from "./types";
 
 type Reply = Omit<NewMessage, "role">;
@@ -51,7 +55,8 @@ async function createJob(owner: string, cvId: string | null, description: string
 // ---- Resume skills ----
 
 async function scoreResume(owner: string, job: Job, cvId: string, content: string): Promise<AtsResult> {
-  const requirements = await getRequirements(job.id);
+  // Short numbers, because the model can miscopy a long ID.
+  const requirements = (await getRequirements(job.id)).map((r, i) => ({ ...r, id: String(i + 1) }));
   await spend(owner, job.keywords ? 1 : 2);
   const [keywords, output] = await Promise.all([jobKeywords(job), generateJson({
     system: matchRequirementsPrompt,
@@ -59,7 +64,8 @@ async function scoreResume(owner: string, job: Job, cvId: string, content: strin
     schema: matchSchema,
     validate: result => {
       const ids = new Set(result.matches.map(m => m.requirement_id));
-      if (requirements.some(r => !ids.has(r.id))) throw new Error("Missing requirement");
+      const left = requirements.filter(r => !ids.has(r.id)).map(r => r.id);
+      if (left.length) throw new FieldError("matches", `there is no match for requirement_id ${left.join(", ")}`, [...ids]);
     }
   })]);
   job.keywords = keywords;
@@ -71,11 +77,14 @@ function scoreReply(job: Job, report: AtsResult): Reply {
   const missing = report.keywords.filter(k => k.status === "missing").sort((a, b) => a.priority.localeCompare(b.priority)).slice(0, 4).map(k => k.term);
   return {
     content: `Your resume scores **${report.score} out of 100** for ${job.title} at ${job.company}.${missing.length ? ` The biggest missing keywords are ${missing.join(", ")}.` : " It covers every keyword I found in the posting."}`,
-    card: { type: "score", report }, follow_ups: ["Tailor my resume to this job", "Start interview practice", "Make me a learning plan", "Write a cover letter"]
+    card: { type: "score", report }, follow_ups: ["Tailor my resume to this job", "Start interview practice", "Find jobs that fit my resume", "Write a cover letter"]
   };
 }
 const saveVersion = (jobId: string | null, cvId: string, content: string, notes: ResumeNotes) => query(
   "INSERT INTO resume_versions(job_id,cv_id,content,notes) VALUES ($1,$2,$3,$4::jsonb)", [jobId, cvId, content, JSON.stringify(notes)]);
+
+// Older chats may have saved requests such as "add Kubernetes experience" here, so facts are checked again when used.
+const provenFacts = (cv: Cv) => cv.facts.split("\n").map(statedFacts).filter(Boolean).join("\n");
 
 async function rewriteResume(owner: string, cv: Cv, job: Job | null, edit?: string): Promise<Reply> {
   // Edits build on the latest version. A fresh rewrite always starts from the original resume.
@@ -83,7 +92,7 @@ async function rewriteResume(owner: string, cv: Cv, job: Job | null, edit?: stri
   const before = job ? (await latestReport(job.id, cv.id))?.score ?? null : null;
   await spend(owner, job && !job.keywords ? 2 : 1);
   if (job) job.keywords = await jobKeywords(job);
-  const { content, notes } = await optimizeResume(base, job && { title: job.title, description: job.description, keywords: job.keywords ?? [] }, cv.facts, edit);
+  const { content, notes } = await optimizeResume(base, job && { title: job.title, description: job.description, keywords: job.keywords ?? [] }, provenFacts(cv), edit);
   await saveVersion(job?.id ?? null, cv.id, content, notes);
   // The new resume is already saved, so a scoring problem must not hide it.
   const after = job ? await scoreResume(owner, job, cv.id, content).then(r => r.score, () => null) : null;
@@ -233,6 +242,18 @@ async function makeQuiz(owner: string, cv: Cv | null, job: Job | null, request: 
   return { content: `Quick quiz: **${topic}**. Pick an answer to see if it’s right.`, card: { type: "quiz", topic, questions: shuffled }, follow_ups: ["Quiz me on something else", "Start interview practice"] };
 }
 
+async function searchJobs(owner: string, cv: string, request: string): Promise<Reply> {
+  await spend(owner);
+  const search = await generateJson({ system: findJobsPrompt, input: { request, cv: cv.slice(0, 20000) }, schema: jobSearchSchema });
+  search.skills = search.skills.filter(s => hasTerm(cv, s));
+  const { jobs, reached } = await findJobs(search), searches = searchLinks(search), roles = search.queries.join(", ");
+  return {
+    content: jobs.length ? `I searched for **${roles}** and found ${jobs.length} open remote job${jobs.length === 1 ? "" : "s"}. They come from Himalayas, which lists remote work only. For office jobs, use the searches at the end.`
+      : `${reached ? `I found no open remote jobs for **${roles}** right now.` : "The job site I search isn’t answering right now."} Try these ready-made searches instead.`,
+    card: { type: "jobs", jobs, searches }, follow_ups: [...(search.country ? [] : ["Find jobs in India"]), "Find jobs in another role", "Which careers suit me?"]
+  };
+}
+
 /** Saves a resume the person edited by hand. It is their own text, so it becomes the new original. */
 export async function saveEditedResume(owner: string, content: string): Promise<ChatMessage[]> {
   const ws = await getWorkspace(owner), old = ws.cv_id ? await getCv(ws.cv_id, owner) : null;
@@ -338,7 +359,7 @@ const KNOWN: Record<string, Partial<ReturnType<typeof routeSchema.parse>> & { ac
   "Start a behavioral interview": { action: "interview", interview_kind: "behavioral" }, "Skip this question": { action: "skip_question" }, "Stop practice": { action: "stop" },
   "Practice salary negotiation": { action: "salary_practice" }, "Collect my best stories": { action: "stories" }, "Make me a learning plan": { action: "learning_plan" },
   "Show my applications": { action: "applications" }, "Show my progress": { action: "progress" }, "Show my group": { action: "group_report" }, "Which careers suit me?": { action: "career_paths" }, "Is this job real?": { action: "job_check" },
-  "Score my resume again": { action: "score" }, "What would a recruiter think of it?": { action: "recruiter_view" }, "Make me a prep sheet": { action: "prep_sheet" }, "Quiz me": { action: "quiz" },
+  "Score my resume again": { action: "score" }, "What would a recruiter think of it?": { action: "recruiter_view" }, "Make me a prep sheet": { action: "prep_sheet" }, "Quiz me": { action: "quiz" }, "Find jobs that fit my resume": { action: "find_jobs" },
   "Write a cover letter": { action: "write" }, "Write a follow-up email": { action: "write" },
   ...Object.fromEntries(["Give me a hint", "What is still missing?", "What should I improve next?", "What should I practice most?", "What should I improve in my resume?", "What is missing from it?", "I don’t have a resume yet", "Build a resume with me", "How do I answer “Tell me about yourself”?", "What questions should I prepare for?", "What should I learn to fit all of them?"].map(q => [q, { action: "answer" as const }]))
 };
@@ -346,7 +367,7 @@ const HELP: Reply = {
   content: "I do everything here in the chat. Type, speak, attach a file or paste a link.",
   card: { type: "report", sections: [
     { heading: "Resume", items: ["Score it against a job and list missing keywords", "Tailor it, change it, or build one from scratch, then save it as PDF or Word", "Show it through a recruiter’s eyes, or strengthen weak bullet points", "Review your LinkedIn profile"] },
-    { heading: "Jobs", items: ["Read a job from a link", "Compare several jobs", "Check a posting for scam signs", "Write cover letters, emails and form answers", "Track applications and remind you to follow up", "Compare job offers"] },
+    { heading: "Jobs", items: ["Find open jobs that fit your resume, with links", "Read a job from a link", "Compare several jobs", "Check a posting for scam signs", "Write cover letters, emails and form answers", "Track applications and remind you to follow up", "Compare job offers"] },
     { heading: "Interviews", items: ["HR, technical, behavioral, manager or coding rounds, at easy, medium or hard level", "Live voice interviews with feedback on how you speak", "Salary negotiation role play", "Save your best stories", "A prep sheet before the day, and quizzes on any topic", "Honest answers about gaps, layoffs or low marks"] },
     { heading: "Growing", items: ["Learning plans, project ideas and career paths", "Your progress over time", "Groups for teachers and coaches: “Create a group called …”"] }] },
   follow_ups: ["Check my resume against a job", "Run a mock interview", "Which careers suit me?"]
@@ -363,6 +384,12 @@ export function isStatement(s: string): boolean {
 export const looksLikeResume = (text: string) => /[\w.+-]+@[\w-]+\.\w+|\+?\d[\d ()-]{8,}\d/.test(text)
   && new Set([...text.matchAll(/^\W*(?:(?:work|professional|technical|key) )?(experience|employment|education|skills|projects|summary|certifications)\W*$/gim)].map(m => m[1].toLowerCase())).size >= 2
   && !/\b(we are (looking|hiring|seeking)|responsibilities:|requirements:|about the role|you will|apply now)\b/i.test(text);
+const JOB_SIGNS = [/\b(job )?(requirements|responsibilities|qualifications)\b/i, /\bwhat (you(['’]ll| will)|we(['’]re| are)|you bring)\b/i, /\bnice[ -]to[ -]haves?\b|\bpreferred\b|\ba plus\b/i, /\babout (us|the (role|job|company|team))\b/i,
+  /\d\+?\s*(-\s*\d+\s*)?years?\b.{0,40}\bexperience\b|\bexperience (with|in)\b/i, /\bwe(['’]re| are) (looking|hiring|seeking|building)\b|\bwe offer\b|\bbenefits\b|\bsalary\b/i, /\b(full[ -]time|part[ -]time|hybrid|on-?site|remote)\b/i];
+/** A long message with the usual parts of a job posting, and not a resume. */
+export const looksLikeJob = (text: string) => text.length >= 300 && text.split(/\r?\n/).filter(l => l.trim()).length >= 5 && !looksLikeResume(text) && JOB_SIGNS.filter(r => r.test(text)).length >= 3;
+/** What the person wants done with a pasted job is in the first or last line, if they said anything. */
+const ASKS = /\b(tailor|rewrite|optimi[sz]e|customi[sz]e|cover letter|write|compare|interview|practi[cs]e|quiz|prep|real|fake|scam|legit|plan|projects?|applied)\b/i;
 const short = (s: string, n: number) => s.length > n ? `${s.slice(0, n)}…` : s;
 const describe = (m: ChatMessage) => short([m.content, m.card && cardToText(m.card)].filter(Boolean).join("\n"), 1800);
 const LINK = /https?:\/\/[^\s<>"')\]]+/i;
@@ -375,7 +402,9 @@ export async function runAgent(owner: string, { message, file, voice, speech = n
   const lines = message.split(/\r?\n/);
 
   // Inside a role play every message belongs to it until the person stops.
-  const known = file ? undefined : KNOWN[message];
+  // A job found here comes with its full text, because the job site doesn't let servers read its pages.
+  const link = message.match(LINK)?.[0], listed = history.flatMap(m => m.card?.type === "jobs" ? m.card.jobs : []).find(j => j.url === link);
+  const known = file ? undefined : listed && message === `Score my resume against this job: ${link}` ? { action: "score" as const } : KNOWN[message];
   const inRolePlay = ws.mode === "salary" && !file && !known;
   let route = routeSchema.parse(known ?? { action: "answer" });
   if (inRolePlay) route.action = /^\W*(stop|end|quit|exit|finish|feedback|enough|i('| a)?m done|bas)\b/i.test(message) ? "stop" : "salary_practice";
@@ -396,11 +425,18 @@ export async function runAgent(owner: string, { message, file, voice, speech = n
   // The model sometimes leaves the attachment out, and a missed resume is confusing, so the text itself decides.
   if (file) route.attachment = looksLikeResume(file.text) ? "resume" : route.attachment ?? "other";
 
+  // The same goes for a pasted job: missing it would answer about the wrong thing.
+  if (!route.job_lines?.length && !route.resume_lines && looksLikeJob(message)) {
+    route.job_lines = [{ from: 1, to: lines.length }];
+    const said = lines.filter(l => l.trim());
+    if (![said[0], said.at(-1)!].some(l => l.length < 160 && ASKS.test(l))) route.action = "score";
+  }
+
   const pasted = (r: { from: number; to: number }) => { const text = lines.slice(Math.max(0, r.from - 1), r.to).join("\n").trim(); return text.length >= 60 ? [text] : []; };
   const resumeText = file && route.attachment === "resume" ? file.text : route.resume_lines ? pasted(route.resume_lines)[0] : undefined;
   const jobTexts = file && route.attachment === "job" ? [file.text] : (route.job_lines ?? []).flatMap(pasted);
-  const link = message.match(LINK)?.[0];
-  if (link && route.reads_job_link && !jobTexts.length) jobTexts.push(await readJobLink(link));
+  if (listed && !jobTexts.length && (known || route.reads_job_link)) jobTexts.push(listed.text);
+  else if (link && route.reads_job_link && !jobTexts.length) jobTexts.push(await readJobLink(link));
 
   const picked = route.use_job ? jobs[route.use_job - 1] : undefined;
   if (picked) { job = await getJob(picked.id, owner); ws.job_id = job?.id ?? null; }
@@ -464,7 +500,7 @@ export async function runAgent(owner: string, { message, file, voice, speech = n
       }
     });
     if (cv && ["recruiter_view", "improve_bullets", "linkedin", "prep_sheet", "tough_questions"].includes(skill)) {
-      const known = `${cv.content}\n${cv.facts}`, missing = match?.report.keywords.filter(k => k.status === "missing").flatMap(k => k.options ?? [k.term]) ?? [];
+      const known = `${cv.content}\n${provenFacts(cv)}`, missing = match?.report.keywords.filter(k => k.status === "missing").flatMap(k => k.options ?? [k.term]) ?? [];
       output.sections.forEach(s => { s.items = s.items.map(i => honestAdvice(i, known, missing)); });
     }
     return { content: output.summary, card: { type: "report", sections: output.sections }, follow_ups: output.follow_ups };
@@ -486,12 +522,21 @@ export async function runAgent(owner: string, { message, file, voice, speech = n
       break;
     }
     case "tailor": say(cv ? await rewriteResume(owner, cv, job) : needsResume); break;
-    case "edit_resume":
-      if (cv && route.adds_facts) {
-        cv.facts = [cv.facts, message.replace(/\s*\n\s*/g, " ")].filter(Boolean).join("\n").slice(-8000);
+    case "edit_resume": {
+      // Only what the person says they did counts as evidence. Asking for a skill is not having it.
+      const facts = route.adds_facts ? statedFacts(message) : "";
+      const unproven = cv ? unprovenSkills(message, `${cv.content}\n${provenFacts(cv)}\n${facts}`, job?.keywords ?? []) : [];
+      if (unproven.length) {
+        const skills = unproven.join(" and ");
+        say({ content: `I haven’t added ${skills}, because nothing in your resume shows it. If you have used ${unproven.length > 1 ? "them" : "it"}, tell me where and what you did, for example: “I used ${unproven[0]} at … to …”. Then I’ll add it.`, follow_ups: ["Make me a learning plan"] });
+        break;
+      }
+      if (cv && facts) {
+        cv.facts = [cv.facts, facts].filter(Boolean).join("\n").slice(-8000);
         await query("UPDATE cvs SET facts=$2 WHERE id=$1", [cv.id, cv.facts]);
       }
       say(cv ? await rewriteResume(owner, cv, job, message) : needsResume); break;
+    }
     case "build_resume": {
       const source = [...history.filter(m => m.role === "user").map(m => m.content), message].join("\n").slice(-30000);
       if (source.length < 120) { say(await coach(message)); break; }
@@ -533,6 +578,7 @@ export async function runAgent(owner: string, { message, file, voice, speech = n
       say({ content: output.answer, follow_ups: starting ? [] : ["Stop and give me feedback"] });
       break;
     }
+    case "find_jobs": say(cv ? await searchJobs(owner, (await resumeNow())!, message) : needsResume); break;
     case "quiz": say(await makeQuiz(owner, cv, job, message)); break;
     case "stories": say(await collectStories(owner, cv, history)); break;
     case "write": say(cv ? await write(owner, cv, job, message) : needsResume); break;

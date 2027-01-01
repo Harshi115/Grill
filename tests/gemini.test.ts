@@ -24,11 +24,11 @@ test("Gemini retries invalid JSON once, validates and sends key in header", asyn
     assert.equal(calls,2);
     calls=0;
     globalThis.fetch=async()=>{calls++;return respond('{"score":150}');};
-    await assert.rejects(generateJson({system:"Test",input:{},schema}),/invalid or unsupported JSON twice/);
+    await assert.rejects(generateJson({system:"Test",input:{},schema}),/failed a check twice/);
     assert.equal(calls,2);
     calls=0;
     globalThis.fetch=async()=>{calls++;return respond('{"score":82}');};
-    await assert.rejects(generateJson({system:"Test",input:{},schema,validate:()=>{throw new Error("Unsupported evidence")}}),/invalid or unsupported JSON twice/);
+    await assert.rejects(generateJson({system:"Test",input:{},schema,validate:()=>{throw new Error("Unsupported evidence")}}),/failed a check twice/);
     assert.equal(calls,2);
     // A short limit is waited out. A long one is reported with the time left.
     const limited=(s:string)=>Response.json({error:{details:[{retryDelay:s}]}},{status:429});

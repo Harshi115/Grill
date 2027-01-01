@@ -46,7 +46,7 @@ const decode = (s: string) => s.replace(/&(#x[0-9a-f]+|#\d+|[a-z]+);/gi, (all, c
   const n = code[1].toLowerCase() === "x" ? parseInt(code.slice(2), 16) : Number(code.slice(1));
   return n > 0 && n < 0x110000 ? String.fromCodePoint(n) : "";
 });
-const strip = (html: string) => tidyText(decode(html
+export const strip = (html: string) => tidyText(decode(html
   .replace(/<!--[\s\S]*?-->/g, "").replace(/<(script|style|noscript|svg|nav|header|footer|form|template)\b[\s\S]*?<\/\1>/gi, "")
   .replace(/<li\b[^>]*>/gi, "\n- ").replace(/<(br|\/p|\/div|\/h\d|\/li|\/tr|\/section)\b[^>]*>/gi, "\n").replace(/<[^>]+>/g, " ")));
 

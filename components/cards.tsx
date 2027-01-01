@@ -4,7 +4,7 @@ import { message as errorText, post } from "@/lib/client";
 import { cardToText, speechNotes } from "@/lib/card-text";
 import { betterName } from "@/lib/skill-names";
 import { parseResume, RESUME_STYLES, type ResumeStyle } from "@/lib/resume-lines";
-import type { AtsResult, Card, ChatContext, ChatMessage, DraftSegment, QuizQuestion, ResumeNotes, Speech } from "@/lib/types";
+import type { AtsResult, Card, ChatContext, ChatMessage, DraftSegment, JobListing, QuizQuestion, ResumeNotes, Speech } from "@/lib/types";
 
 const tone = (n: number) => n >= 75 ? "good" : n >= 50 ? "mid" : "low";
 
@@ -121,7 +121,17 @@ function DraftCard({ segments }: { segments: DraftSegment[] }) {
     {claims.length > 0 && <details><summary>Where each claim comes from</summary><ul className="plain">{claims.map((s, i) => <li key={i}>{s.text}{s.evidence.map((e, j) => <blockquote key={j}>{e.quote}</blockquote>)}</li>)}</ul></details>}
   </div>;
 }
-export default function CardView({ card, onSaved }: { card: Card; onSaved: Saved }) {
+function JobsCard({ jobs, searches, onAsk }: { jobs: JobListing[]; searches: { site: string; url: string }[]; onAsk?: (message: string) => void }) {
+  return <div className="card">
+    {jobs.length > 0 && <ul className="jobs">{jobs.map(j => <li key={j.url}><div><a href={j.url} target="_blank" rel="noopener noreferrer">{j.title}</a>
+      <p className="muted small">{[j.company, j.location, `posted ${new Date(j.posted).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" })}`].filter(Boolean).join(" · ")}</p>
+      {j.matches.length > 0 && <ul className="chips" aria-label="Your skills this job mentions">{j.matches.slice(0, 6).map(m => <li key={m} className="chip good">{m}</li>)}</ul>}</div>
+      {onAsk && <button type="button" className="button secondary" onClick={() => onAsk(`Score my resume against this job: ${j.url}`)}>Score me</button>}</li>)}</ul>}
+    <section><h3>Search more</h3><div className="button-row">{searches.map(s => <a key={s.site} className="button secondary" href={s.url} target="_blank" rel="noopener noreferrer">{s.site}</a>)}</div></section>
+    {jobs.length > 0 && <p className="muted small">Green tags are skills from your resume that the posting mentions. Jobs from <a href="https://himalayas.app" target="_blank" rel="noopener noreferrer">Himalayas</a>.</p>}
+  </div>;
+}
+export default function CardView({ card, onSaved, onAsk }: { card: Card; onSaved: Saved; onAsk?: (message: string) => void }) {
   switch (card.type) {
     case "score": return <ScoreCard report={card.report}/>;
     case "resume": return <ResumeCard {...card} onSaved={onSaved}/>;
@@ -137,6 +147,7 @@ export default function CardView({ card, onSaved }: { card: Card; onSaved: Saved
       <Spoken speech={card.speech}/></div>;
     case "report": return <div className="card">{card.sections.map((s, i) => <Notes key={i} title={s.heading} items={s.items}/>)}<div className="button-row"><Copy text={cardToText(card)}/></div></div>;
     case "table": return <div className="card table-card"><table><thead><tr>{card.columns.map(c => <th key={c} scope="col">{c}</th>)}</tr></thead><tbody>{card.rows.map((r, i) => <tr key={i}>{r.map((v, j) => <td key={j} data-label={card.columns[j]}>{v}</td>)}</tr>)}</tbody></table>{!!card.reminders?.length && <div className="button-row"><button type="button" className="button secondary" onClick={() => downloadCalendar(card.reminders!)}>Add follow-ups to my calendar</button></div>}</div>;
+    case "jobs": return <JobsCard jobs={card.jobs} searches={card.searches} onAsk={onAsk}/>;
     case "quiz": return <QuizCard questions={card.questions}/>;
     case "stories": return <div className="card">{card.stories.map((s, i) => <details key={i} open={i === 0}><summary>{s.title}</summary><div className="stack">
       {([["Situation", s.situation], ["Task", s.task], ["Action", s.action], ["Result", s.result]] as const).map(([name, text]) => <section key={name}><h3>{name}</h3><p>{text}</p></section>)}

@@ -54,6 +54,8 @@ export interface Interview { id: string; job_id: string | null; kind: string; le
 export interface Story { title: string; situation: string; task: string; action: string; result: string; fits: string[] }
 export interface QuizQuestion { question: string; options: string[]; answer: number; why: string }
 export interface Application { id: string; job_id: string | null; title: string; company: string; status: string; status_date: string; follow_up: string | null; due: boolean }
+/** `matches` are resume skills that the posting mentions. `text` is the posting, kept so it can be scored later. */
+export interface JobListing { title: string; company: string; location: string; posted: string; url: string; matches: string[]; text: string }
 export type Card =
   | { type: "sent"; file?: string; voice?: boolean }
   | { type: "score"; report: AtsResult }
@@ -65,6 +67,7 @@ export type Card =
   | { type: "report"; sections: { heading: string; items: string[] }[] }
   | { type: "table"; columns: string[]; rows: string[][]; reminders?: { title: string; date: string }[] }
   | { type: "quiz"; topic: string; questions: QuizQuestion[] }
+  | { type: "jobs"; jobs: JobListing[]; searches: { site: string; url: string }[] }
   | { type: "stories"; stories: Story[] };
 export interface ChatMessage { id: number; role: "user" | "coach"; content: string; follow_ups: string[]; card: Card | null }
 /** Shown above the message box so people know what the coach is working from. */

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { buildReport, checkResume, cleanKeywords, hasTerm, matchKeywords, resolveMatches } from "../lib/ats";
-import { honestAdvice, isStatement, looksLikeResume } from "../lib/agent";
+import { honestAdvice, isStatement, looksLikeJob, looksLikeResume } from "../lib/agent";
 import { groundResume, unsupported } from "../lib/resume";
 import { betterName } from "../lib/skill-names";
 import { resumeDiff } from "../lib/resume-diff";
@@ -102,6 +102,13 @@ test("a resume file is recognized from its own text", () => {
   assert.equal(looksLikeResume("Notes from my call"), false);
 });
 
+test("a pasted job is recognized from its own text", () => {
+  const job = "Backend Engineer, Demo Ltd (Hybrid)\nAbout us\nWe make tools for shops, and our small team ships new features to customers every single day.\nWhat we’re looking for\n- 3+ years of professional experience with Node.js\n- Strong SQL skills\n- Good written English\nNice to have\n- Docker and Kubernetes\nBenefits: health insurance and a learning budget";
+  assert.ok(looksLikeJob(job));
+  assert.ok(!looksLikeJob("sam@example.com\nSkills\nReact\nExperience\n" + job));
+  assert.ok(!looksLikeJob("I have 3 years of experience with Node.js and I want a remote job. ".repeat(8)));
+  assert.ok(!looksLikeJob("What are the requirements for a remote job?"));
+});
 test("advice never pushes a skill or role the resume does not show", () => {
   const cv = "Helped with REST APIs in Node.js. Managed releases.";
   assert.match(honestAdvice("Add Docker and change 'helped with' to 'Designed'.", cv, ["Docker"]), /Use Docker and “designed” only if it’s true/);
